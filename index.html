@@ -66,6 +66,21 @@ nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:1
 nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;border:0;border-radius:14px;font-size:12px;font-weight:600;background:transparent;color:var(--muted)}
 nav[hidden],nav button[hidden]{display:none}
 nav.tres{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* Boas-vindas */
+.bv-topo{display:flex;flex-direction:column;gap:6px;padding-top:4px}
+.bv-prog{height:8px;background:var(--line);border-radius:999px;overflow:hidden}
+.bv-prog>div{height:100%;background:var(--accent);border-radius:999px;transition:width .25s}
+.bv-h{font-family:'Space Grotesk',sans-serif;font-size:28px;line-height:1.15;font-weight:700;margin:0}
+.bv-p{font-size:15px;line-height:1.45;color:#D6D6DA;margin:0}
+.bv-emoji{font-size:44px;line-height:1}
+.bv-chips{display:flex;flex-wrap:wrap;gap:8px}
+.bv-chips button{min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:999px;background:transparent;color:var(--text);font-size:15px;font-weight:600}
+.bv-chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#111214}
+.bv-nav{position:sticky;bottom:0;margin-top:auto;display:flex;gap:10px;padding:14px 0 calc(env(safe-area-inset-bottom) + 4px);background:linear-gradient(to bottom,transparent,var(--bg) 28%)}
+.bv-nav .btn{flex:1}
+.bv-nav .bv-voltar{height:56px;padding:0 20px;border:1px solid var(--line2);border-radius:16px;background:transparent;color:var(--text);font-size:16px;font-weight:600}
+.bv-item{display:flex;gap:12px;align-items:center;font-size:15px}
+.bv-item svg{flex:none}
 .icon-btn[hidden]{display:none}
 .voltar{align-self:flex-start;height:32px;padding:0 2px;border:0;background:none;color:var(--accent);font-size:16px;font-weight:600}
 .voltar[hidden],.date[hidden]{display:none}
@@ -118,7 +133,7 @@ input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparen
     <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
       <button type="button" class="voltar" id="btn-voltar" hidden>‹ Voltar</button>
       <span class="date" id="hoje-data"></span>
-      <span class="title" id="titulo">Fala, Vinicius</span>
+      <span class="title" id="titulo">Fala, parceiro</span>
     </div>
     <button type="button" class="icon-btn" id="btn-ajustes" aria-label="Ajustes" style="width:48px;height:48px;border-radius:14px;color:var(--text)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </header>
@@ -134,15 +149,24 @@ input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparen
 
 <script src="./config.js"></script>
 <script type="module">
-const NOME = 'Vinicius'; // quem lança o corre (aparece nos títulos e no modo acompanhar)
 /* ===== Dados =====
    dados.js guarda tudo no aparelho (IndexedDB) e, com o Supabase configurado
    em config.js, sincroniza com a nuvem. S é o que está na tela agora. */
 import { dados } from './dados.js';
 
+// Nome de quem lança o corre: vem da config (boas-vindas). Vazio = "parceiro".
+// No modo acompanhar, S é a config do dono, então aparece o nome dele.
+const nomeDono = () => String((S && S.nome) || '').trim() || 'parceiro';
+
+// Quem é novo começa sem contas (cadastra nas boas-vindas)
 const PADRAO = {
   meta: 3000, folgas: 5, ferias: 0, lembrete: false,
-  fixos: [
+  fixos: [],
+  pagos: {}, // { '2026-12': { '<id da conta>': '2026-12-08' } }
+  dias: [] // { data:'2026-12-03', ganho, horas, entregas, gas, comida, outros }
+};
+// As contas de exemplo da primeira versão: só pra dar o dia de vencimento a quem já tinha elas
+const FIXOS_ANTIGOS = [
     { id: 1, grupo: 'Casa', nome: 'Aluguel', valor: 700, dia: 5 },
     { id: 2, grupo: 'Casa', nome: 'Luz e água', valor: 120, dia: 10 },
     { id: 3, grupo: 'Moto', nome: 'Parcela da moto', valor: 380, dia: 15 },
@@ -150,10 +174,7 @@ const PADRAO = {
     { id: 5, grupo: 'Moto', nome: 'Caixinha (óleo, pneu, relação)', valor: 150, dia: null },
     { id: 6, grupo: 'Saúde', nome: 'Convênio', valor: 180, dia: 20 },
     { id: 7, grupo: 'Outros', nome: 'Celular e internet', valor: 60, dia: 12 }
-  ],
-  pagos: {}, // { '2026-12': { '<id da conta>': '2026-12-08' } }
-  dias: [] // { data:'2026-12-03', ganho, horas, entregas, gas, comida, outros }
-};
+];
 let S;
 function montaS() {
   const e = dados.estado;
@@ -164,7 +185,7 @@ function montaS() {
   if (!S.pagos || typeof S.pagos !== 'object') S.pagos = {};
   // Contas antigas, de antes do vencimento: as padrão ganham o dia padrão; as outras ficam sem vencimento
   for (const f of S.fixos) if (f.dia === undefined) {
-    const p = PADRAO.fixos.find(x => x.id === f.id && x.nome === f.nome);
+    const p = FIXOS_ANTIGOS.find(x => x.id === f.id && x.nome === f.nome);
     f.dia = p ? p.dia : null;
   }
 }
@@ -224,8 +245,11 @@ function calc() {
 }
 
 /* ===== Telas ===== */
-const TITULOS = { hoje: `Fala, ${NOME}`, mes: 'Seu mês', contas: 'Contas do mês', meta: 'Sua meta' };
-const TITULOS_LEITURA = { hoje: `Corre do ${NOME}`, mes: `Mês do ${NOME}`, contas: `Contas do ${NOME}`, meta: `Meta do ${NOME}` };
+const TITULOS = { get hoje() { return `Fala, ${nomeDono()}`; }, mes: 'Seu mês', contas: 'Contas do mês', meta: 'Sua meta' };
+const TITULOS_LEITURA = {
+  get hoje() { return `Corre do ${nomeDono()}`; }, get mes() { return `Mês do ${nomeDono()}`; },
+  get contas() { return `Contas do ${nomeDono()}`; }, get meta() { return `Meta do ${nomeDono()}`; }
+};
 
 function telaHoje() {
   const c = calc();
@@ -368,11 +392,170 @@ function avisoContas() {
   return `<section class="card aviso-contas" aria-label="Contas pra pagar"><h2 style="color:var(--warm-text)">Contas pra pagar</h2>${urg.map(x => itemConta(x, 'Paguei')).join('')}</section>`;
 }
 
+/* ===== Boas-vindas (configuração inicial) ===== */
+const RAPIDAS = [['Aluguel', 'Casa'], ['Luz', 'Casa'], ['Água', 'Casa'], ['Internet', 'Outros'], ['Celular', 'Outros'],
+  ['Parcela da moto', 'Moto'], ['Estacionamento', 'Moto'], ['Convênio', 'Saúde'], ['Caixinha da moto', 'Moto']];
+const PASSOS = 5;
+let bv = { refazer: false, passo: 1, chave: null };
+let bvNaTela = false, esperandoBV = false;
+const chavePasso = () => 'bv-passo:' + (dados.sessao ? dados.sessao.userId : 'local');
+// 'nao' | 'esperando' (sincronizando antes de decidir) | 'legado' (já usava o app) | 'sim'
+function estadoBV() {
+  if (dados.precisaLogin || ro()) return 'nao';
+  if (bv.refazer) return 'sim';
+  const c = dados.estado.config;
+  if (c && c.boas_vindas_em) return 'nao';
+  if (!dados.sincronizou) return 'esperando';
+  if (dados.contas.length > 1) return 'nao'; // quem acompanha alguém não cai nas boas-vindas
+  // Config de antes das boas-vindas (nome nunca preenchido) com contas ou meta: já usava o app
+  if (c && c.nome == null && ((c.fixos || []).length || c.meta != null)) return 'legado';
+  return 'sim';
+}
+const irPasso = p => {
+  bv.passo = Math.min(PASSOS, Math.max(1, p));
+  if (!bv.refazer) localStorage.setItem(chavePasso(), bv.passo); // fechar no meio volta aqui
+  document.getElementById('main').scrollTop = 0;
+  render();
+};
+let ultimoId = 0;
+const novoId = () => (ultimoId = Math.max(Date.now(), ultimoId + 1));
+const svgOk = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--good)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+
+function bvContaItem(f) {
+  return `
+    <div class="fix-item">
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="text" aria-label="Nome da conta" placeholder="Nome da conta" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:15px">
+        <button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="fix-linha">
+        <input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Valor por mês de ${esc(f.nome)}" placeholder="R$ por mês" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="height:44px;font-size:15px;text-align:right">
+        <select aria-label="Dia do vencimento de ${esc(f.nome)}" data-fix="${f.id}" data-k="dia" style="height:44px;font-size:15px">${opcoesDia(f.dia)}</select>
+      </div>
+    </div>`;
+}
+function bvBotaoPush() {
+  const t = (cor, txt) => `<span style="font-size:14px;line-height:1.45;color:${cor}">${txt}</span>`;
+  const msg = push.msg ? t('var(--bad)', esc(push.msg)) : '';
+  return ({
+    carregando: '',
+    'sem-config': t('#D6D6DA', 'As notificações ainda não estão ligadas neste app. Quando estiverem, é só ativar em ⚙️ Ajustes.'),
+    desligado: `<button type="button" class="btn" data-act="push-on" ${push.ocupado ? 'disabled' : ''}>${push.ocupado ? 'Ativando…' : 'Ativar notificações'}</button>`,
+    ligado: `<div class="bv-item" style="color:var(--good);font-weight:700">${svgOk}Notificações ativadas</div>`,
+    bloqueado: t('var(--bad)', 'As notificações estão bloqueadas pro Corre Certo. Libera nas configurações do celular (Notificações) e depois ativa em ⚙️ Ajustes.'),
+    'ios-instalar': t('#D6D6DA', 'No iPhone, as notificações só funcionam com o app instalado (veja abaixo). Depois, ative em ⚙️ Ajustes.'),
+    'sem-suporte': t('#D6D6DA', 'Este navegador não recebe notificações.')
+  }[push.estado] || '') + msg;
+}
+function telaBV() {
+  const p = bv.passo;
+  const c = calc();
+  let corpo = '', prox = 'Próximo';
+  if (p === 1) corpo = `
+    <section style="display:flex;flex-direction:column;gap:14px;padding-top:8px">
+      <span class="bv-emoji" aria-hidden="true">🏍️</span>
+      <h1 class="bv-h">Bora organizar o corre?</h1>
+      <p class="bv-p">Em poucos passos: suas contas do mês, sua meta e os lembretes. Dá pra mudar tudo depois em ⚙️ Ajustes.</p>
+      <label style="font-size:14px">Como você se chama?
+        <input type="text" data-bv="nome" value="${esc(S.nome)}" placeholder="Seu nome" autocomplete="given-name" maxlength="40" enterkeyhint="next" style="font-size:20px;height:56px"></label>
+    </section>`;
+  if (p === 2) {
+    if (!S.fixos.length) prox = 'Pular';
+    corpo = `
+    <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
+      <h1 class="bv-h">Contas do mês</h1>
+      <p class="bv-p">O que sai todo mês, trabalhando ou não? Toca pra adicionar.</p>
+    </section>
+    <div class="bv-chips" role="group" aria-label="Adicionar conta">
+      ${RAPIDAS.map(([nm, g]) => `<button type="button" data-act="bv-add" data-nome="${nm}" data-grupo="${g}" aria-pressed="${S.fixos.some(f => f.nome === nm)}">${nm}</button>`).join('')}
+      <button type="button" data-act="bv-add" data-nome="" data-grupo="Outros">+ Outra conta</button>
+    </div>
+    ${S.fixos.length ? `<section class="card" style="gap:6px">
+      <span class="lbl">Valor por mês e dia do vencimento (ou "Sem vencimento", pra reservas como a caixinha da moto)</span>
+      ${S.fixos.map(bvContaItem).join('')}
+      <div class="row" style="margin-top:8px;font-size:16px"><span>Total por mês</span><b id="bv-total" style="font-size:20px"></b></div>
+    </section>` : ''}`;
+  }
+  if (p === 3) corpo = `
+    <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
+      <h1 class="bv-h">Meta do mês</h1>
+      <p class="bv-p">Quanto você quer tirar no mês, já sem gasolina e comida?</p>
+    </section>
+    <section class="card">
+      <label style="font-size:13px">Meta do mês (R$)
+        <input type="number" inputmode="decimal" min="0" step="50" data-cfg="meta" value="${esc(S.meta)}" style="height:56px;font-size:24px;font-weight:700"></label>
+      <div class="grid2">
+        <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}"></label>
+        <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}"></label>
+      </div>
+      <div id="bv-meta" style="display:flex;flex-direction:column;gap:8px" aria-live="polite"></div>
+    </section>`;
+  if (p === 4) {
+    if (push.estado !== 'ligado') prox = 'Pular';
+    corpo = `
+    <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
+      <h1 class="bv-h">Lembretes</h1>
+      <p class="bv-p">O app te avisa no celular pra não esquecer de nada:</p>
+    </section>
+    <section class="card" style="gap:14px">
+      <div class="bv-item"><span style="font-size:24px" aria-hidden="true">🔔</span><span><b>Todo dia às 10h</b><br><span style="color:#D6D6DA">"Bora lançar o corre de ontem?"</span></span></div>
+      <div class="bv-item"><span style="font-size:24px" aria-hidden="true">📅</span><span><b>Às 9h, as contas</b><br><span style="color:#D6D6DA">2 dias antes e no dia do vencimento de cada conta que ainda não foi paga.</span></span></div>
+      ${bvBotaoPush()}
+    </section>
+    ${cardInstalar()}`;
+  }
+  if (p === 5) {
+    prox = 'Começar';
+    const nm = String(S.nome || '').trim();
+    const ord = [...S.fixos].sort((a, b) => (diaValido(a.dia) || 99) - (diaValido(b.dia) || 99));
+    corpo = `
+    <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
+      <h1 class="bv-h">Tudo pronto${nm ? ', ' + esc(nm) : ''}!</h1>
+      <p class="bv-p">Confere o resumo. Dá pra mudar tudo depois em ⚙️ Ajustes.</p>
+    </section>
+    <section class="card" style="gap:0">
+      <h2 style="margin-bottom:6px">Contas do mês</h2>
+      ${ord.length ? ord.map(f => `<div class="info-row"><span>${esc(f.nome || 'Sem nome')}<br><span class="lbl">${diaValido(f.dia) ? 'vence dia ' + diaValido(f.dia) : 'sem vencimento'}</span></span><b>${brl(n(f.valor))}</b></div>`).join('')
+        : '<span style="font-size:14px;color:#D6D6DA;padding:6px 0">Nenhuma conta por enquanto.</span>'}
+      <div class="info-row"><span><b>Total</b></span><b style="color:var(--bad)">${brl(c.fixosTotal)}</b></div>
+    </section>
+    <section class="card" style="gap:0">
+      <div class="info-row"><span>Meta do mês</span><b>${brl(c.meta)}</b></div>
+      <div class="info-row"><span>Dias de trabalho</span><b>${c.diasTrab}</b></div>
+      <div class="info-row"><span>Por dia</span><b style="color:var(--accent);font-size:20px">${brl(c.ritmo)}</b></div>
+    </section>
+    ${c.meta < c.fixosTotal ? `<span class="aviso-laranja" style="font-size:14px;line-height:1.4">A meta é menor que as contas do mês: assim não sobra nada pra você.</span>` : ''}`;
+  }
+  const voltar = p > 1 ? '<button type="button" class="bv-voltar" data-act="bv-voltar">Voltar</button>'
+    : bv.refazer ? '<button type="button" class="bv-voltar" data-act="bv-sair">Cancelar</button>' : '';
+  return `
+  <div class="bv-topo">
+    <div class="bv-prog" role="progressbar" aria-label="Passo ${p} de ${PASSOS}" aria-valuemin="1" aria-valuemax="${PASSOS}" aria-valuenow="${p}"><div style="width:${p / PASSOS * 100}%"></div></div>
+    <span class="lbl">Passo ${p} de ${PASSOS}</span>
+  </div>
+  ${corpo}
+  <div class="bv-nav">${voltar}<button type="button" class="btn" data-act="${p === PASSOS ? 'bv-fim' : 'bv-prox'}">${prox}</button></div>`;
+}
+// Atualiza os números ao vivo (sem redesenhar, pra não perder o foco)
+function atualizaBV() {
+  const c = calc();
+  const t = document.getElementById('bv-total');
+  if (t) t.textContent = brl(c.fixosTotal);
+  const m = document.getElementById('bv-meta');
+  if (m) m.innerHTML = `
+    <span style="font-size:15px;line-height:1.45">Isso dá <b style="color:var(--accent)">${brl(c.ritmo)} por dia</b> em ${c.diasTrab} dias de trabalho.</span>
+    ${c.meta < c.fixosTotal ? `<span class="aviso-laranja" style="font-size:14px;line-height:1.4">Sua meta é menor que o total das contas (${brl(c.fixosTotal)}). Assim não sobra nada pra você.</span>` : ''}`;
+  if (bvNaTela && bv.passo === 2) {
+    const b = document.querySelector('.bv-nav [data-act=bv-prox]');
+    if (b) b.textContent = S.fixos.length ? 'Próximo' : 'Pular';
+  }
+}
+
 /* ===== Ajustes ===== */
 let ajustes = false;
 function telaAjustes() {
   if (ro()) return `
-  <section class="card"><span style="font-size:14px;line-height:1.45;color:#D6D6DA">Você está acompanhando o ${NOME}: meta e contas só ele muda. Pra mexer nas suas, toque em "Meus dados" abaixo.</span></section>
+  <section class="card"><span style="font-size:14px;line-height:1.45;color:#D6D6DA">Você está acompanhando o ${esc(nomeDono())}: meta e contas só ele muda. Pra mexer nas suas, toque em "Meus dados" abaixo.</span></section>
   ${cardConta()}
   ${cardInstalar()}`;
   return `
@@ -388,7 +571,8 @@ function telaAjustes() {
   ${telaFixos()}
   ${cardLembrete()}
   ${cardConta()}
-  ${cardInstalar()}`;
+  ${cardInstalar()}
+  <button type="button" class="btn-ghost" data-act="bv-refazer">Refazer configuração inicial</button>`;
 }
 const opcoesDia = d => `<option value=""${diaValido(d) ? '' : ' selected'}>Sem vencimento</option>` +
   Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${diaValido(d) === i + 1 ? ' selected' : ''}>Dia ${i + 1}</option>`).join('');
@@ -434,7 +618,7 @@ function atualizaFixos() {
 function telaMeta() {
   return `
   <section class="card" style="gap:0">
-    <div class="row" style="margin-bottom:6px"><h2>${ro() ? `A meta do ${NOME}` : 'Sua meta'}</h2>${ro() ? '' : '<button type="button" class="link" data-act="ajustes">Mudar ⚙️</button>'}</div>
+    <div class="row" style="margin-bottom:6px"><h2>${ro() ? `A meta do ${esc(nomeDono())}` : 'Sua meta'}</h2>${ro() ? '' : '<button type="button" class="link" data-act="ajustes">Mudar ⚙️</button>'}</div>
     <div class="info-row"><span>${ro() ? 'Quer tirar no mês' : 'Quero tirar no mês'}</span><b>${brl(n(S.meta))}</b></div>
     <div class="info-row"><span>Folgas no mês</span><b>${Math.max(0, Math.round(n(S.folgas)))}</b></div>
     <div class="info-row"><span>Dias de férias</span><b>${Math.max(0, Math.round(n(S.ferias)))}</b></div>
@@ -487,7 +671,7 @@ function cardConta() {
     ${contas.length > 1 ? `
     <span class="lbl" style="font-size:13px">Ver os dados de</span>
     <div class="atalhos" role="group" aria-label="Ver os dados de">
-      ${contas.map(c => `<button type="button" data-act="ver" data-conta="${c.id}" aria-pressed="${c.id === dados.vendo}">${esc(c.nome === 'Do parceiro' ? `Do ${NOME}` : c.nome)}</button>`).join('')}
+      ${contas.map(c => `<button type="button" data-act="ver" data-conta="${c.id}" aria-pressed="${c.id === dados.vendo}">${esc(c.dono ? `Do ${c.dono}` : c.nome)}</button>`).join('')}
     </div>` : ''}
     <button type="button" class="btn-ghost" data-act="sair" style="color:var(--muted)">Sair da conta</button>
   </section>`;
@@ -508,8 +692,8 @@ function cardAcompanhar() {
   const quando = d === null ? 'nenhum ainda' : d === 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`;
   const meus = dados.contas.length > 1 ? `<button type="button" data-act="ver" data-conta="${dados.sessao.userId}">Ver os meus</button>` : '';
   return `
-  <section class="card acomp" aria-label="Acompanhando o ${NOME}">
-    <div class="topo"><span>👀 Acompanhando o ${NOME}</span>${meus}</div>
+  <section class="card acomp" aria-label="Acompanhando o ${esc(nomeDono())}">
+    <div class="topo"><span>👀 Acompanhando o ${esc(nomeDono())}</span>${meus}</div>
     <div class="ultimo${alerta ? ' alerta' : ''}">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
       <span>Último lançamento: <b>${quando}</b></span>
@@ -549,7 +733,7 @@ async function checaPush() {
       push.estado = sub && Notification.permission === 'granted' ? 'ligado' : 'desligado';
     } catch (e) { push.estado = 'desligado'; }
   }
-  if (ajustes && !dados.precisaLogin && !(document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName))) render();
+  if ((ajustes || bvNaTela) && !dados.precisaLogin && !(document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName))) render();
 }
 function cardLembrete() {
   if (ro() || push.estado === 'sem-config') return '';
@@ -646,9 +830,9 @@ function cardInstalar() {
 window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
   pedidoInstalar = e;
-  if (ajustes) render();
+  if (ajustes || bvNaTela) render();
 });
-window.addEventListener('appinstalled', () => { pedidoInstalar = null; if (ajustes) render(); });
+window.addEventListener('appinstalled', () => { pedidoInstalar = null; if (ajustes || bvNaTela) render(); });
 
 /* ===== Navegação e render ===== */
 // dataAuto: a data veio da regra do meio-dia (a pessoa não escolheu)
@@ -667,15 +851,41 @@ function render() {
     new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase());
   mostraSync();
   const nav = document.getElementById('nav');
-  const emAjustes = ajustes && !dados.precisaLogin;
-  nav.hidden = dados.precisaLogin || emAjustes;
-  document.getElementById('btn-ajustes').hidden = dados.precisaLogin || emAjustes;
+  // Boas-vindas: decide (ou espera a primeira sincronização pra decidir)
+  let st = estadoBV();
+  if (st === 'legado') {
+    // Já usava o app antes das boas-vindas (o Vinicius): não mostra, só completa a config
+    if (S.nome == null) S.nome = 'Vinicius';
+    S.boas_vindas_em = new Date().toISOString();
+    salvar();
+    st = 'nao';
+  }
+  const emBV = st === 'sim' || st === 'esperando';
+  if (st === 'sim' && bv.chave !== chavePasso()) {
+    // Primeira vez nesta conta: volta no passo onde parou
+    bv.chave = chavePasso();
+    if (!bv.refazer) bv.passo = Math.min(PASSOS, Math.max(1, parseInt(localStorage.getItem(bv.chave), 10) || 1));
+  }
+  if (st === 'sim' && S.nome == null) S.nome = ''; // marca que já passou pelas boas-vindas (não é config antiga)
+  bvNaTela = st === 'sim'; esperandoBV = st === 'esperando';
+  main.classList.toggle('bv', emBV);
+  const emAjustes = ajustes && !dados.precisaLogin && !emBV;
+  nav.hidden = dados.precisaLogin || emAjustes || emBV;
+  document.getElementById('btn-ajustes').hidden = dados.precisaLogin || emAjustes || emBV;
   document.getElementById('btn-voltar').hidden = !emAjustes;
-  document.getElementById('hoje-data').hidden = emAjustes;
+  document.getElementById('hoje-data').hidden = emAjustes || emBV;
   if (dados.precisaLogin) {
     ajustes = false;
     document.getElementById('titulo').textContent = 'Entrar';
     main.innerHTML = telaLogin();
+    return;
+  }
+  if (emBV) {
+    document.getElementById('titulo').textContent = 'Configuração inicial';
+    main.innerHTML = st === 'esperando'
+      ? '<section class="card" style="align-items:center;text-align:center;margin-top:24px"><span style="font-size:15px;color:#D6D6DA">Buscando seus dados…</span></section>'
+      : telaBV();
+    atualizaBV();
     return;
   }
   if (emAjustes) {
@@ -716,6 +926,7 @@ main.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'login-email') { login.email = t.value; return; }
   if (ro()) return;
+  if (t.dataset.bv === 'nome') { S.nome = t.value; salvar(); return; }
   // Sem números negativos: tira o sinal de menos
   if (t.type === 'number' && t.value.includes('-')) t.value = t.value.replace(/-/g, '');
   if (t.dataset.f) { form[t.dataset.f] = t.value; mexeu = true; atualizaHoje(); }
@@ -725,10 +936,10 @@ main.addEventListener('input', e => {
       const k = t.dataset.k;
       f[k] = k === 'dia' ? diaValido(t.value) : t.value;
       salvar();
-      if (k === 'grupo') render(); else atualizaFixos();
+      if (k === 'grupo') render(); else { atualizaFixos(); atualizaBV(); }
     }
   }
-  if (t.dataset.cfg) { S[t.dataset.cfg] = t.value; salvar(); atualizaMeta(); }
+  if (t.dataset.cfg) { S[t.dataset.cfg] = t.value; salvar(); atualizaMeta(); atualizaBV(); }
 });
 main.addEventListener('change', e => {
   if (e.target.id === 'f-data' && e.target.value) { carregaForm(e.target.value); render(); }
@@ -782,7 +993,37 @@ main.addEventListener('click', async e => {
   if (act === 'push-off') return desativarPush();
   if (act === 'ajustes') { ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'ir') { tab = b.dataset.tab; document.getElementById('main').scrollTop = 0; render(); return; }
-  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar'].includes(act)) return;
+  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'bv-fim', 'bv-refazer'].includes(act)) return;
+  // Boas-vindas
+  if (act === 'bv-prox') return irPasso(bv.passo + 1);
+  if (act === 'bv-voltar') return irPasso(bv.passo - 1);
+  if (act === 'bv-sair') { bv.refazer = false; bv.chave = null; ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
+  if (act === 'bv-refazer') { bv = { refazer: true, passo: 1, chave: chavePasso() }; ajustes = false; document.getElementById('main').scrollTop = 0; render(); return; }
+  if (act === 'bv-add') {
+    const nm = b.dataset.nome;
+    const ja = nm && S.fixos.find(f => f.nome === nm);
+    if (ja) S.fixos = S.fixos.filter(f => f !== ja); // tocar de novo tira
+    else S.fixos.push({ id: novoId(), grupo: b.dataset.grupo, nome: nm, valor: '', dia: null });
+    salvar();
+    render();
+    if (!ja) { // já deixa no campo certo: valor (ou o nome, se for "Outra conta")
+      const novo = S.fixos[S.fixos.length - 1];
+      const campo = document.querySelector(`[data-fix="${novo.id}"][data-k="${nm ? 'valor' : 'nome'}"]`);
+      if (campo) { campo.focus(); campo.scrollIntoView({ block: 'center' }); }
+    }
+    return;
+  }
+  if (act === 'bv-fim') {
+    S.boas_vindas_em = new Date().toISOString();
+    salvar();
+    localStorage.removeItem(chavePasso());
+    bv = { refazer: false, passo: 1, chave: null };
+    tab = 'hoje';
+    carregaForm(dataPadrao(), true);
+    document.getElementById('main').scrollTop = 0;
+    render();
+    return;
+  }
   if (act === 'pagar') {
     // Marca/desmarca no mês atual; mês novo começa sem nada pago
     const ym = hojeISO().slice(0, 7), id = String(b.dataset.id);
@@ -795,7 +1036,7 @@ main.addEventListener('click', async e => {
     document.getElementById('main').scrollTop = y;
     return;
   }
-  if (act === 'add') { S.fixos.push({ id: Date.now(), grupo: b.dataset.grupo, nome: '', valor: '', dia: null }); salvar(); render(); }
+  if (act === 'add') { S.fixos.push({ id: novoId(), grupo: b.dataset.grupo, nome: '', valor: '', dia: null }); salvar(); render(); }
   if (act === 'rm') { S.fixos = S.fixos.filter(f => String(f.id) !== b.dataset.id); salvar(); render(); }
   if (act === 'instalar' && pedidoInstalar) {
     pedidoInstalar.prompt();
@@ -813,7 +1054,8 @@ carregaForm(dataPadrao(), true);
 // Chegou coisa nova (servidor, troca de conta, login) ou mudou o status da sincronização
 dados.aoMudar(tipo => {
   mostraSync();
-  if (tipo === 'status') return;
+  // Estava esperando a primeira sincronização pra decidir as boas-vindas
+  if (tipo === 'status') { if (esperandoBV && dados.sincronizou) render(); return; }
   montaS();
   if (tipo === 'conta') { carregaForm(dataAuto ? dataPadrao() : form.data, dataAuto); render(); renovaPush(); return; }
   if (!mexeu) carregaForm(form.data, dataAuto);

@@ -12,7 +12,7 @@ const CFG = window.CORRE_CONFIG || {};
 const configurado = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 const LOCAL = 'local'; // conta usada quando não tem login (ou antes do primeiro login)
 const CAMPOS_DIA = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
-const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos'];
+const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos', 'nome', 'boas_vindas_em'];
 
 const agora = () => new Date().toISOString();
 const ms = t => Date.parse(t || 0) || 0;
@@ -87,6 +87,9 @@ const linhaConfig = (uid, c) => ({
   lembrete: !!c.lembrete,
   fixos: (c.fixos || []).map(f => ({ id: f.id, grupo: f.grupo, nome: f.nome ?? '', valor: num(f.valor), dia: diaVenc(f.dia) })),
   pagos: limpaPagos(c.pagos),
+  // nome: null = config de antes das boas-vindas; '' = passou pelas boas-vindas sem dizer o nome
+  nome: typeof c.nome === 'string' ? c.nome.trim().slice(0, 40) : null,
+  boas_vindas_em: c.boas_vindas_em && !isNaN(Date.parse(c.boas_vindas_em)) ? new Date(c.boas_vindas_em).toISOString() : null,
   atualizado_em: c.atualizado_em
 });
 // Junta duas cópias: em cada dia (e na config) fica o atualizado_em mais recente.
@@ -109,6 +112,8 @@ let vendo = LOCAL;      // conta que está na tela
 let donos = [];         // contas que me deram acesso de leitura
 let estado = { config: null, dias: [] };
 let naFila = 0, semSinal = false, erroSync = '';
+let sincronizou = false; // já terminou uma sincronização (com ou sem sucesso) desde o login/abertura
+let nomes = {};          // id do dono → nome (pros botões "Do Vinicius")
 const ouvintes = new Set();
 const avisa = tipo => ouvintes.forEach(f => { try { f(tipo); } catch (e) { console.error(e); } });
 
@@ -138,6 +143,7 @@ async function abrir() {
     sessao = (await idb.get('meta', 'sessao')) || null;
     if (sessao) {
       donos = (await idb.get('meta', 'donos:' + sessao.userId)) || [];
+      nomes = (await idb.get('meta', 'nomes:' + sessao.userId)) || {};
       vendo = await escolheVendo();
     }
   }
@@ -192,7 +198,7 @@ function conectar() {
 async function aplicaSessao(s) {
   if (!s) {
     if (!sessao) return;
-    sessao = null; donos = []; vendo = LOCAL;
+    sessao = null; donos = []; nomes = {}; vendo = LOCAL; sincronizou = false;
     await idb.del('meta', 'sessao');
     await carregaConta(); await contaFila();
     avisa('conta');
@@ -203,8 +209,10 @@ async function aplicaSessao(s) {
   sessao = novo;
   await idb.put('meta', sessao, 'sessao');
   if (trocou) {
+    sincronizou = false; // conta nova neste aparelho: espera a nuvem antes de decidir as boas-vindas
     await adotarLocal();
     donos = (await idb.get('meta', 'donos:' + sessao.userId)) || [];
+    nomes = (await idb.get('meta', 'nomes:' + sessao.userId)) || {};
     vendo = await escolheVendo();
     await carregaConta(); await contaFila();
     avisa('conta');
@@ -278,6 +286,7 @@ function sincronizar() {
       }
       await contaFila();
       if (!naFila && !semSinal) erroSync = '';
+      sincronizou = true;
       avisa('status');
     } while (denovo);
   })().finally(() => { rodando = null; });
@@ -309,6 +318,14 @@ async function atualizaDonos() {
   const { data, error, status } = await sb.from('acesso').select('dono_id').eq('leitor_id', sessao.userId);
   if (error) throw falha(error, status);
   const novos = data.map(r => r.dono_id).sort();
+  if (novos.length) {
+    // Nome de cada dono (a config dele, que o leitor pode ler)
+    const r = await sb.from('config').select('user_id, nome').in('user_id', novos);
+    if (!r.error) {
+      const n = Object.fromEntries(r.data.map(x => [x.user_id, x.nome || '']));
+      if (!igual(n, nomes)) { nomes = n; await idb.put('meta', nomes, 'nomes:' + sessao.userId); avisa('dados'); }
+    }
+  }
   if (igual(novos, donos)) return;
   donos = novos;
   await idb.put('meta', donos, 'donos:' + sessao.userId);
@@ -414,8 +431,10 @@ export const dados = {
   get contas() {
     if (!sessao) return [];
     return [{ id: sessao.userId, nome: 'Meus dados' }].concat(
-      donos.map((id, i) => ({ id, nome: donos.length > 1 ? `Parceiro ${i + 1}` : 'Do parceiro' })));
+      donos.map((id, i) => ({ id, dono: (nomes[id] || '').trim(), nome: donos.length > 1 ? `Parceiro ${i + 1}` : 'Do parceiro' })));
   },
+  // Pode decidir as boas-vindas: sem Supabase, sem internet, ou já sincronizou depois do login
+  get sincronizou() { return !configurado || !sessao || sincronizou || semSinal || !navigator.onLine; },
   // pendente: tem coisa na fila e está sem sinal → "Sem sinal — vai sincronizar depois"
   get status() {
     return { naFila, semSinal, erro: erroSync, pendente: naFila > 0 && (semSinal || !navigator.onLine) };
