@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Corre Certo</title>
+<meta name="theme-color" content="#111214">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Corre Certo">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#111214; --card:#1C1D21; --line:#2A2B30; --line2:#3A3B40;
+  --text:#F4F4F2; --muted:#A3A3A8; --dim:#7C7C82;
+  --accent:#FFC233; --accent-2:#FFD466; --warm-bg:#2A2410; --warm-line:#5C4A12; --warm-text:#F4E3B0;
+  --good:#86EFAC; --good-bg:#14301F; --bad:#FF9F7A;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0B0B0C;color:var(--text);font-family:Inter,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+.app{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+header{padding:calc(env(safe-area-inset-top) + 20px) 20px 12px;display:flex;justify-content:space-between;align-items:center}
+.date{font-size:13px;color:var(--muted)}
+.title{font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700}
+.brand{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:15px;color:#111214;background:var(--accent);padding:8px 12px;border-radius:999px}
+main{flex:1;overflow-y:auto;padding:4px 20px 24px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.warm{background:var(--warm-bg);border-color:var(--warm-line);color:var(--warm-text)}
+h2{margin:0;font-family:'Space Grotesk',sans-serif;font-size:18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+input{height:48px;width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;font-size:17px;padding:0 10px}
+input::placeholder{color:var(--dim)}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+input[type=date]{color-scheme:dark}
+button{font-family:inherit;cursor:pointer}
+.btn{height:56px;border:0;border-radius:16px;background:var(--accent);color:#111214;font-size:17px;font-weight:700}
+.btn-ghost{height:44px;border:1px dashed var(--line2);border-radius:12px;background:transparent;color:var(--accent);font-size:14px;font-weight:600}
+.icon-btn{width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.big{font-family:'Space Grotesk',sans-serif;font-weight:700}
+.lbl{font-size:12px;color:var(--muted)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.list-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.bar{height:12px;background:var(--bg);border-radius:999px;overflow:hidden}
+.bar>div{height:12px;background:var(--accent);border-radius:999px;transition:width .3s}
+.ok{background:var(--good-bg);color:var(--good);border-radius:16px;padding:14px;text-align:center;font-weight:600;font-size:15px}
+.toggle{display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:0 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font-size:15px;font-weight:600}
+.pill{padding:6px 12px;border-radius:999px;font-size:13px}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:10px 10px calc(env(safe-area-inset-bottom) + 12px);background:#16171A;border-top:1px solid var(--line)}
+nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;border:0;border-radius:14px;font-size:12px;font-weight:600;background:transparent;color:var(--muted)}
+nav button[aria-current=page]{background:var(--accent);color:#111214}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div style="display:flex;flex-direction:column;gap:2px">
+      <span class="date" id="hoje-data"></span>
+      <span class="title" id="titulo">Fala, parceiro</span>
+    </div>
+    <div class="brand">Corre Certo</div>
+  </header>
+  <main id="main"></main>
+  <nav id="nav">
+    <button type="button" data-tab="hoje"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Hoje</button>
+    <button type="button" data-tab="mes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Mês</button>
+    <button type="button" data-tab="fixos"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/></svg>Fixos</button>
+    <button type="button" data-tab="meta"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Meta</button>
+  </nav>
+</div>
+
+<script>
+/* ===== Dados =====
+   Hoje tudo fica no aparelho (localStorage).
+   Pra ter o "espelho" (ele lança, você vê), troque store.load/store.save
+   por chamadas ao Supabase/Firebase mantendo o mesmo formato de S. */
+const KEY = 'corre-certo-v1';
+const store = {
+  load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
+  save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
+};
+
+const PADRAO = {
+  meta: 3000, folgas: 5, ferias: 0, lembrete: true,
+  fixos: [
+    { id: 1, grupo: 'Casa', nome: 'Aluguel', valor: 700 },
+    { id: 2, grupo: 'Casa', nome: 'Luz e água', valor: 120 },
+    { id: 3, grupo: 'Moto', nome: 'Parcela da moto', valor: 380 },
+    { id: 4, grupo: 'Moto', nome: 'Estacionamento', valor: 90 },
+    { id: 5, grupo: 'Moto', nome: 'Caixinha (óleo, pneu, relação)', valor: 150 },
+    { id: 6, grupo: 'Saúde', nome: 'Convênio', valor: 180 },
+    { id: 7, grupo: 'Outros', nome: 'Celular e internet', valor: 60 }
+  ],
+  dias: [] // { data:'2026-12-03', ganho, horas, entregas, gas, comida, outros }
+};
+const S = Object.assign(structuredClone(PADRAO), store.load() || {});
+const GRUPOS = ['Casa', 'Moto', 'Saúde', 'Outros'];
+const CAMPOS = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
+let tab = 'hoje';
+let form = {};
+
+/* ===== Utilidades ===== */
+const n = v => parseFloat(String(v ?? '').replace(',', '.')) || 0;
+const brl = v => 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+const sinal = v => (v < 0 ? '− ' : '') + brl(Math.abs(v));
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const hojeISO = () => iso(new Date());
+const nomeDia = s => { const d = new Date(s + 'T12:00'); return d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric' }).replace('.', ''); };
+const salvar = () => store.save(S);
+
+function calc() {
+  const agora = new Date();
+  const ym = iso(agora).slice(0, 7);
+  const diasMes = new Date(agora.getFullYear(), agora.getMonth() + 1, 0).getDate();
+  const doMes = S.dias.filter(d => d.data.startsWith(ym));
+  const ganhoMes = doMes.reduce((a, d) => a + n(d.ganho), 0);
+  const gastosCorre = doMes.reduce((a, d) => a + n(d.gas) + n(d.comida) + n(d.outros), 0);
+  const horasMes = doMes.reduce((a, d) => a + n(d.horas), 0);
+  const liquido = ganhoMes - gastosCorre;
+  const diasFeitos = doMes.filter(d => n(d.ganho) > 0).length;
+  const media = horasMes ? liquido / horasMes : 0;
+  const fixosTotal = S.fixos.reduce((a, f) => a + n(f.valor), 0);
+  const meta = n(S.meta);
+  const diasTrab = Math.max(1, diasMes - Math.round(n(S.folgas)) - Math.round(n(S.ferias)));
+  const ritmo = meta / diasTrab;
+  const restantes = Math.max(1, diasTrab - diasFeitos);
+  const falta = Math.max(meta - liquido, 0);
+  return {
+    diasMes, doMes, liquido, gastosCorre, diasFeitos, media, fixosTotal, meta, diasTrab, ritmo,
+    restantes, falta, porDia: falta / restantes, livre: meta - fixosTotal,
+    pct: meta ? Math.min(100, Math.round(liquido / meta * 100)) : 0
+  };
+}
+
+/* ===== Telas ===== */
+const TITULOS = { hoje: 'Fala, parceiro', mes: 'Seu mês', fixos: 'Gastos fixos', meta: 'Sua meta' };
+
+function telaHoje() {
+  const c = calc();
+  const existe = S.dias.some(d => d.data === form.data);
+  const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}"></label>`;
+  return `
+  <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+    <span style="font-size:14px;line-height:1.35">Lança o corre do dia. A meta por dia agora é <b>${brl(c.porDia)}</b>.</span>
+  </div>
+  <label>Dia<input type="date" id="f-data" value="${form.data}" max="${hojeISO()}"></label>
+  <section class="card"><h2>O que entrou</h2><div class="grid3">
+    ${campo('ganho', 'Ganho (R$)', '0.01')}${campo('horas', 'Horas', '0.5')}${campo('entregas', 'Entregas', '1')}
+  </div></section>
+  <section class="card"><h2>O que saiu no dia</h2><div class="grid3">
+    ${campo('gas', 'Gasolina', '0.01')}${campo('comida', 'Comida', '0.01')}${campo('outros', 'Outros', '0.01')}
+  </div></section>
+  <section class="card grid2" style="display:grid" id="hoje-calc"></section>
+  <button type="button" class="btn" data-act="salvar-dia">${existe ? 'Atualizar o dia' : 'Salvar o dia'}</button>
+  <div id="hoje-msg"></div>`;
+}
+function atualizaHoje() {
+  const ganho = n(form.ganho), horas = n(form.horas);
+  const saldo = ganho - n(form.gas) - n(form.comida) - n(form.outros);
+  document.getElementById('hoje-calc').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Sobrou no dia</span><span class="big" style="font-size:26px;color:${saldo < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(saldo)}</span></div>
+    <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Por hora rodada</span><span class="big" style="font-size:26px">${horas ? brl(ganho / horas) : '—'}</span></div>`;
+}
+
+function telaMes() {
+  const c = calc();
+  const ult = [...S.dias].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 10);
+  const linhas = ult.length ? ult.map(d => {
+    const s = n(d.ganho) - n(d.gas) - n(d.comida) - n(d.outros);
+    return `<div class="list-row">
+      <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">${nomeDia(d.data)}</span><span class="lbl">${n(d.horas)}h · ${n(d.entregas)} entregas</span></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="big" style="font-size:17px;color:${s < 0 ? 'var(--bad)' : 'var(--good)'}">${s >= 0 ? '+ ' : ''}${sinal(s)}</span>
+      <button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="Editar ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>
+    </div>`;
+  }).join('') : `<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado ainda. Começa pela aba Hoje.</p>`;
+  const mesNome = new Date().toLocaleDateString('pt-BR', { month: 'long' });
+  return `
+  <section class="card" style="gap:10px;padding:18px">
+    <span class="lbl" style="font-size:13px">Meta de ${mesNome}</span>
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:34px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)}</span></div>
+    <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
+    <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> em ${c.restantes} dias de trabalho. Dá <b style="color:var(--accent)">${brl(c.porDia)} por dia</b>.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
+  </section>
+  <div class="grid3">
+    <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Dias rodados</span><span class="big" style="font-size:20px">${c.diasFeitos}</span></div>
+    <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Média/hora</span><span class="big" style="font-size:20px">${c.media ? brl(c.media) : '—'}</span></div>
+    <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Gasto no corre</span><span class="big" style="font-size:20px;color:var(--bad)">${brl(c.gastosCorre)}</span></div>
+  </div>
+  <section class="card" style="gap:4px"><h2 style="margin-bottom:6px">Últimos dias</h2>${linhas}</section>`;
+}
+
+function telaFixos() {
+  const grupos = GRUPOS.map(g => {
+    const itens = S.fixos.filter(f => f.grupo === g).map(f => `
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="text" aria-label="Nome do gasto" placeholder="Nome do gasto" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:15px">
+        <input type="number" inputmode="decimal" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="width:96px;height:44px;font-size:15px;text-align:right">
+        <button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>`).join('');
+    return `<section class="card" style="gap:10px">
+      <div class="row" style="align-items:baseline"><h2>${g}</h2><span style="font-weight:700" data-gt="${g}"></span></div>
+      ${itens}
+      <button type="button" class="btn-ghost" data-act="add" data-grupo="${g}">+ Adicionar em ${g}</button>
+    </section>`;
+  }).join('');
+  return `<section class="card" style="gap:6px;padding:18px" id="fix-head"></section>${grupos}`;
+}
+function atualizaFixos() {
+  const c = calc();
+  document.getElementById('fix-head').innerHTML = `
+    <span class="lbl" style="font-size:13px">Todo mês sai, trabalhando ou não</span>
+    <span class="big" style="font-size:34px;color:var(--bad)">${brl(c.fixosTotal)}</span>
+    <span style="font-size:14px;color:#D6D6DA">Isso dá ${brl(c.fixosTotal / c.diasTrab)} por dia de trabalho só pra empatar.</span>`;
+  GRUPOS.forEach(g => {
+    const el = document.querySelector(`[data-gt="${g}"]`);
+    if (el) el.textContent = brl(S.fixos.filter(f => f.grupo === g).reduce((a, f) => a + n(f.valor), 0));
+  });
+}
+
+function telaMeta() {
+  return `
+  <section class="card">
+    <h2>Você decide o mês</h2>
+    <label style="font-size:13px">Quanto quero tirar no mês (R$, já sem gasolina e comida)
+      <input type="number" inputmode="decimal" step="50" data-cfg="meta" value="${esc(S.meta)}" style="height:52px;font-size:22px;font-weight:700"></label>
+    <div class="grid2">
+      <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}"></label>
+      <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}"></label>
+    </div>
+  </section>
+  <div id="meta-calc" style="display:flex;flex-direction:column;gap:14px"></div>
+  <button type="button" class="toggle" data-act="lembrete" aria-pressed="${S.lembrete}">
+    <span>Lembrete diário às 10h</span>
+    <span class="pill" style="background:${S.lembrete ? 'var(--accent)' : 'var(--line)'};color:${S.lembrete ? '#111214' : 'var(--muted)'}">${S.lembrete ? 'Ligado' : 'Desligado'}</span>
+  </button>
+  ${cardInstalar()}`;
+}
+function atualizaMeta() {
+  const c = calc();
+  const horasDia = c.media ? (c.ritmo / c.media).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : null;
+  document.getElementById('meta-calc').innerHTML = `
+  <section class="card warm" style="gap:8px;padding:18px">
+    <span style="font-size:13px">Então você precisa fazer</span>
+    <span class="big" style="font-size:40px;color:var(--accent)">${brl(c.ritmo)} <span style="font-size:18px">por dia</span></span>
+    <span style="font-size:14px;line-height:1.45">São <b>${c.diasTrab} dias de trabalho</b> no mês.${horasDia ? ` Na sua média de ${brl(c.media)}/h, dá umas <b>${horasDia} horas por dia</b>.` : ''}</span>
+  </section>
+  <section class="card" style="gap:10px">
+    <div class="row" style="font-size:14px"><span>Meta do mês</span><b>${brl(c.meta)}</b></div>
+    <div class="row" style="font-size:14px"><span>Gastos fixos</span><b style="color:var(--bad)">− ${brl(c.fixosTotal)}</b></div>
+    <div class="row" style="font-size:15px;padding-top:10px;border-top:1px solid var(--line2)"><b>Fica livre pra você</b><b style="color:${c.livre < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(c.livre)}</b></div>
+    ${c.livre < 0 ? `<span style="font-size:13px;line-height:1.4;color:var(--bad)">Essa meta não cobre nem os fixos. Sobe pelo menos pra ${brl(c.fixosTotal)}.</span>` : ''}
+  </section>`;
+}
+
+/* ===== Instalar (PWA) ===== */
+let pedidoInstalar = null;
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function cardInstalar() {
+  if (instalado()) return '';
+  if (pedidoInstalar) return `
+  <section class="card warm" style="gap:10px">
+    <h2>Instala no celular</h2>
+    <span style="font-size:14px;line-height:1.4">Fica com ícone na tela, abre em tela cheia e funciona sem internet.</span>
+    <button type="button" class="btn" data-act="instalar">Instalar o Corre Certo</button>
+  </section>`;
+  if (ehIOS()) return `
+  <section class="card warm" style="gap:8px">
+    <h2>Instala no iPhone</h2>
+    <span style="font-size:14px;line-height:1.45">No Safari, toca em <b>Compartilhar</b> (o quadrado com a setinha) e depois em <b>Adicionar à Tela de Início</b>.</span>
+  </section>`;
+  return '';
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  pedidoInstalar = e;
+  if (tab === 'meta') render();
+});
+window.addEventListener('appinstalled', () => { pedidoInstalar = null; if (tab === 'meta') render(); });
+
+/* ===== Navegação e render ===== */
+function carregaForm(data) {
+  const r = S.dias.find(d => d.data === data) || {};
+  form = { data };
+  CAMPOS.forEach(k => form[k] = r[k] ?? '');
+}
+function render() {
+  const main = document.getElementById('main');
+  document.getElementById('titulo').textContent = TITULOS[tab];
+  document.querySelectorAll('#nav button').forEach(b => {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  if (tab === 'hoje') { main.innerHTML = telaHoje(); atualizaHoje(); }
+  if (tab === 'mes') main.innerHTML = telaMes();
+  if (tab === 'fixos') { main.innerHTML = telaFixos(); atualizaFixos(); }
+  if (tab === 'meta') { main.innerHTML = telaMeta(); atualizaMeta(); }
+}
+
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  document.getElementById('main').scrollTop = 0;
+  render();
+});
+
+const main = document.getElementById('main');
+main.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.f) { form[t.dataset.f] = t.value; atualizaHoje(); }
+  if (t.dataset.fix) {
+    const f = S.fixos.find(x => String(x.id) === t.dataset.fix);
+    if (f) { f[t.dataset.k] = t.value; salvar(); atualizaFixos(); }
+  }
+  if (t.dataset.cfg) { S[t.dataset.cfg] = t.value; salvar(); atualizaMeta(); }
+});
+main.addEventListener('change', e => {
+  if (e.target.id === 'f-data' && e.target.value) { carregaForm(e.target.value); render(); }
+});
+main.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'salvar-dia') {
+    const reg = { data: form.data };
+    CAMPOS.forEach(k => reg[k] = form[k]);
+    S.dias = S.dias.filter(d => d.data !== form.data).concat(reg);
+    salvar();
+    render();
+    document.getElementById('hoje-msg').innerHTML = '<div class="ok">Dia salvo. Confere na aba Mês.</div>';
+  }
+  if (act === 'editar') { carregaForm(b.dataset.data); tab = 'hoje'; render(); }
+  if (act === 'add') { S.fixos.push({ id: Date.now(), grupo: b.dataset.grupo, nome: '', valor: '' }); salvar(); render(); }
+  if (act === 'rm') { S.fixos = S.fixos.filter(f => String(f.id) !== b.dataset.id); salvar(); render(); }
+  if (act === 'lembrete') { S.lembrete = !S.lembrete; salvar(); render(); }
+  if (act === 'instalar' && pedidoInstalar) {
+    pedidoInstalar.prompt();
+    pedidoInstalar.userChoice.finally(() => { pedidoInstalar = null; render(); });
+  }
+});
+
+/* ===== Início ===== */
+document.getElementById('hoje-data').textContent =
+  new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase());
+const tabUrl = new URLSearchParams(location.search).get('tab');
+if (TITULOS[tabUrl]) tab = tabUrl;
+carregaForm(hojeISO());
+render();
+
+/* ===== PWA ===== */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+// Pede pro navegador não apagar os dados salvos no aparelho
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+</script>
+</body>
+</html>
