@@ -31,7 +31,9 @@ create table if not exists public.config (
   tanque        numeric(10,2),                         -- custos do corre previstos (null = padrão do app)
   tanques_semana numeric(5,2),
   margem_comida numeric(10,2),
-  ultimo_fechamento text,                              -- último mês com a tela de fechamento vista ('AAAA-MM')
+  ultimo_fechamento text,
+  reserva_mov   jsonb not null default '[]'::jsonb,     -- reserva acumulada: [{ data, valor, tipo: entrada|saida, motivo }]
+  reserva_meta  numeric(10,2),                          -- meta da reserva (null = 3× as contas fixas)                              -- último mês com a tela de fechamento vista ('AAAA-MM')
   atualizado_em timestamptz not null default now()
 );
 -- Pra quem já tinha criado a tabela antes das contas com vencimento:
@@ -42,6 +44,8 @@ alter table public.config add column if not exists tanque numeric(10,2);
 alter table public.config add column if not exists tanques_semana numeric(5,2);
 alter table public.config add column if not exists margem_comida numeric(10,2);
 alter table public.config add column if not exists ultimo_fechamento text;
+alter table public.config add column if not exists reserva_mov jsonb not null default '[]'::jsonb;
+alter table public.config add column if not exists reserva_meta numeric(10,2);
 
 -- Quem pode ver os dados de quem: o leitor_id vê (só lê) os dados do dono_id
 create table if not exists public.acesso (

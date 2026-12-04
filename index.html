@@ -195,6 +195,7 @@ function montaS() {
   for (const k of ['meta', 'folgas', 'ferias', 'tanque', 'tanques_semana', 'margem_comida']) if (S[k] == null) S[k] = PADRAO[k];
   if (!Array.isArray(S.fixos)) S.fixos = [];
   if (!S.pagos || typeof S.pagos !== 'object') S.pagos = {};
+  if (!Array.isArray(S.reserva_mov)) S.reserva_mov = [];
   // Contas antigas, de antes do vencimento: as padrão ganham o dia padrão; as outras ficam sem vencimento
   for (const f of S.fixos) if (f.dia === undefined) {
     const p = FIXOS_ANTIGOS.find(x => x.id === f.id && x.nome === f.nome);
@@ -576,6 +577,37 @@ function itemConta(x, rotulo) {
       ${ro() ? '' : `<button type="button" class="check" role="checkbox" aria-checked="${!!x.pagoEm}" data-act="pagar" data-id="${esc(x.f.id)}" aria-label="${rotulo}: ${esc(nome)}"><span class="caixa">${x.pagoEm ? svgCheck : ''}</span><span>${rotulo}</span></button>`}
     </div>`;
 }
+/* ===== Reserva acumulada ===== */
+// Saldo = tudo que foi separado ("Separei") menos o que foi usado ("Usei R$ X")
+const saldoReserva = () => S.reserva_mov.reduce((a, m) => a + (m.tipo === 'entrada' ? 1 : -1) * n(m.valor), 0);
+const metaReserva = () => (S.reserva_meta != null && S.reserva_meta !== '' ? n(S.reserva_meta) : 3 * S.fixos.reduce((a, f) => a + n(f.valor), 0));
+let usar = { aberto: false, msg: '' };
+function cardReserva() {
+  const temReserva = S.fixos.some(f => !diaValido(f.dia));
+  if (!temReserva && !S.reserva_mov.length) return '';
+  const saldo = saldoReserva(), meta = metaReserva();
+  const pct = meta ? Math.max(0, Math.min(100, Math.round(saldo / meta * 100))) : 0;
+  const hist = [...S.reserva_mov].sort((a, b) => b.data.localeCompare(a.data) || (b.tipo === 'saida') - (a.tipo === 'saida')).slice(0, 10);
+  return `<section class="card" style="gap:10px;padding:18px" id="reserva">
+    <div class="row"><h2>Reserva acumulada</h2>${ro() ? '' : '<button type="button" class="link" data-act="ajustes">Meta ⚙️</button>'}</div>
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:32px;color:${saldo < 0 ? 'var(--bad)' : 'var(--text)'}">${sinal(saldo)}</span><span style="color:var(--muted)">de ${brl(meta)} · ${pct}%</span></div>
+    <div class="bar"><div style="width:${pct}%;background:var(--good)"></div></div>
+    <span class="lbl" style="font-size:13px;line-height:1.4">Cada "Separei" numa reserva soma aqui. ${meta && saldo >= meta ? '<b style="color:var(--good)">Meta da reserva batida! 🛟</b>' : ''}</span>
+    ${ro() ? '' : usar.aberto ? `
+    <div class="card" style="gap:10px;padding:14px;background:var(--bg)">
+      <div class="grid2">
+        <label style="font-size:13px">Quanto usou (R$)<input type="number" inputmode="decimal" min="0" step="0.01" id="reserva-valor" placeholder="0"></label>
+        <label style="font-size:13px">Com o quê<input type="text" id="reserva-motivo" maxlength="80" placeholder="Ex.: pneu"></label>
+      </div>
+      ${usar.msg ? `<span style="color:var(--bad);font-size:14px" role="alert">${esc(usar.msg)}</span>` : ''}
+      <div class="grid2"><button type="button" class="btn-ghost" data-act="reserva-cancela">Cancelar</button><button type="button" class="btn" data-act="reserva-confirma">Tirar da reserva</button></div>
+    </div>` : `<button type="button" class="btn-ghost" data-act="reserva-usar"${saldo > 0 ? '' : ' disabled'}>Usei R$ X da reserva</button>`}
+    ${hist.length ? `<div style="display:flex;flex-direction:column">
+      <span class="lbl" style="font-size:12px;margin-top:4px">Histórico</span>
+      ${hist.map(m => `<div class="info-row" style="font-size:14px"><span>${dm(m.data)} · ${esc(m.motivo || (m.tipo === 'entrada' ? 'Separei' : 'Usei'))}</span><b style="flex:none;white-space:nowrap;color:${m.tipo === 'entrada' ? 'var(--good)' : 'var(--bad)'}">${m.tipo === 'entrada' ? '+' : '−'} ${brl(n(m.valor))}</b></div>`).join('')}
+    </div>` : ''}
+  </section>`;
+}
 function telaContas() {
   const c = calc(), k = contasDoMes();
   const falta = Math.max(0, k.total - k.pago);
@@ -594,6 +626,7 @@ function telaContas() {
   </section>
   ${vazio ? `<section class="card"><span style="font-size:14px;line-height:1.45;color:#D6D6DA">Nenhuma conta cadastrada.</span>${ro() ? '' : '<button type="button" class="btn-ghost" data-act="ajustes">Cadastrar nos Ajustes</button>'}</section>` : ''}
   ${k.comDia.length ? `<section class="card" style="gap:0"><h2 style="margin-bottom:4px">Contas do mês</h2>${k.comDia.map(x => itemConta(x, 'Paguei')).join('')}</section>` : ''}
+  ${cardReserva()}
   ${k.reservas.length ? `<section class="card" style="gap:0"><h2>Reservas do mês</h2><span class="lbl" style="margin:2px 0 4px">Sem vencimento: é só separar o dinheiro.</span>${k.reservas.map(x => itemConta(x, 'Separei')).join('')}</section>` : ''}`;
 }
 // Aviso no topo da aba Hoje: contas que vencem em até 2 dias ou atrasadas
@@ -882,6 +915,12 @@ function telaAjustes() {
       <label style="font-size:13px">Margem de comida por dia de trabalho (R$)<input type="number" inputmode="decimal" min="0" step="1" data-cfg="margem_comida" value="${esc(S.margem_comida)}"></label>
   </section>
   ${telaFixos()}
+  <section class="card">
+    <h2>Reserva acumulada</h2>
+    <label style="font-size:13px">Meta da reserva (R$)
+      <input type="number" inputmode="decimal" min="0" step="50" data-cfg="reserva_meta" value="${esc(S.reserva_meta ?? '')}" placeholder="${brl(3 * S.fixos.reduce((a, f) => a + n(f.valor), 0))}"></label>
+    <span class="lbl" style="font-size:13px;line-height:1.4">Em branco: 3 vezes o total das contas fixas.</span>
+  </section>
   ${cardLembrete()}
   ${cardConta()}
   ${cardInstalar()}
@@ -1438,12 +1477,30 @@ main.addEventListener('click', async e => {
   if (act === 'push-off') return desativarPush();
   if (act === 'ajustes') { ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'ir') { tab = b.dataset.tab; document.getElementById('main').scrollTop = 0; render(); return; }
-  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'sug-add', 'bv-fim', 'bv-refazer', 'fech-fim'].includes(act)) return;
+  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'sug-add', 'reserva-usar', 'reserva-confirma', 'bv-fim', 'bv-refazer', 'fech-fim'].includes(act)) return;
   // Boas-vindas
   if (act === 'bv-prox') return irPasso(bv.passo + 1);
   if (act === 'bv-voltar') return irPasso(bv.passo - 1);
   if (act === 'bv-sair') { bv.refazer = false; bv.chave = null; ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'bv-refazer') { bv = { refazer: true, passo: 1, chave: chavePasso() }; ajustes = false; document.getElementById('main').scrollTop = 0; render(); return; }
+  if (act === 'reserva-usar' || act === 'reserva-cancela') {
+    usar = { aberto: act === 'reserva-usar', msg: '' };
+    const y = main.scrollTop; render(); main.scrollTop = y;
+    if (usar.aberto) document.getElementById('reserva-valor')?.focus();
+    return;
+  }
+  if (act === 'reserva-confirma') {
+    const v = n(document.getElementById('reserva-valor').value), motivo = document.getElementById('reserva-motivo').value.trim();
+    const volta = msg => { usar.msg = msg; const vv = document.getElementById('reserva-valor').value; const y = main.scrollTop; render(); main.scrollTop = y;
+      document.getElementById('reserva-valor').value = vv; document.getElementById('reserva-motivo').value = motivo; };
+    if (!(v > 0)) return volta('Coloca quanto usou.');
+    if (v > saldoReserva() + 0.001) return volta(`A reserva só tem ${brl(saldoReserva())}.`);
+    S.reserva_mov.push({ id: String(novoId()), data: hojeISO(), valor: Math.round(v * 100) / 100, tipo: 'saida', motivo: motivo ? 'Usei: ' + motivo : 'Usei' });
+    salvar();
+    usar = { aberto: false, msg: '' };
+    const y = main.scrollTop; render(); main.scrollTop = y;
+    return;
+  }
   if (act === 'csv-dias') { csvDias(); return; }
   if (act === 'csv-contas') { csvContas(); return; }
   if (act === 'sug-add') {
@@ -1503,6 +1560,12 @@ main.addEventListener('click', async e => {
     const mes = { ...(S.pagos[ym] || {}) };
     if (mes[id]) delete mes[id]; else mes[id] = hojeISO();
     S.pagos = { ...S.pagos, [ym]: mes };
+    // Reserva (sem vencimento): "Separei" entra no saldo; desmarcar tira
+    const f = S.fixos.find(x => String(x.id) === id);
+    if (f && !diaValido(f.dia)) {
+      S.reserva_mov = S.reserva_mov.filter(m => !(m.tipo === 'entrada' && m.conta === id && m.ym === ym));
+      if (mes[id] && n(f.valor) > 0) S.reserva_mov.push({ id: String(novoId()), data: hojeISO(), valor: n(f.valor), tipo: 'entrada', motivo: 'Separei: ' + (f.nome || 'reserva'), conta: id, ym });
+    }
     salvar();
     const y = document.getElementById('main').scrollTop;
     render();

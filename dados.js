@@ -12,7 +12,7 @@ const CFG = window.CORRE_CONFIG || {};
 const configurado = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 const LOCAL = 'local'; // conta usada quando não tem login (ou antes do primeiro login)
 const CAMPOS_DIA = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
-const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos', 'nome', 'boas_vindas_em', 'tanque', 'tanques_semana', 'margem_comida', 'ultimo_fechamento'];
+const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos', 'nome', 'boas_vindas_em', 'tanque', 'tanques_semana', 'margem_comida', 'ultimo_fechamento', 'reserva_mov', 'reserva_meta'];
 
 const agora = () => new Date().toISOString();
 const ms = t => Date.parse(t || 0) || 0;
@@ -92,6 +92,9 @@ const limpaPagos = p => {
   }
   return out;
 };
+const limpaMov = m => (Array.isArray(m) ? m : []).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.data) && (x.tipo === 'entrada' || x.tipo === 'saida') && num(x.valor) > 0)
+  .map(x => ({ id: String(x.id ?? ''), data: x.data, valor: num(x.valor), tipo: x.tipo, motivo: String(x.motivo ?? '').slice(0, 80),
+    ...(x.conta != null ? { conta: String(x.conta) } : {}), ...(/^\d{4}-\d{2}$/.test(x.ym || '') ? { ym: x.ym } : {}) }));
 const linhaConfig = (uid, c) => ({
   user_id: uid,
   meta: num(c.meta) ?? 0,
@@ -103,6 +106,9 @@ const linhaConfig = (uid, c) => ({
   tanques_semana: num(c.tanques_semana),
   margem_comida: num(c.margem_comida),
   // Último mês com a tela de fechamento vista ('AAAA-MM')
+  // Reserva acumulada: movimentações (entrada = "Separei", saída = "Usei") e a meta (null = 3× as contas)
+  reserva_mov: limpaMov(c.reserva_mov),
+  reserva_meta: num(c.reserva_meta),
   ultimo_fechamento: /^\d{4}-\d{2}$/.test(c.ultimo_fechamento || '') ? c.ultimo_fechamento : null,
   fixos: (c.fixos || []).map(f => ({ id: f.id, grupo: f.grupo, nome: f.nome ?? '', valor: num(f.valor), dia: diaVenc(f.dia) })),
   pagos: limpaPagos(c.pagos),
