@@ -24,7 +24,7 @@ create table if not exists public.config (
   folgas        integer not null default 5,
   ferias        integer not null default 0,
   fixos         jsonb not null default '[]'::jsonb,
-  lembrete      boolean not null default true,
+  lembrete      boolean not null default false,
   atualizado_em timestamptz not null default now()
 );
 
@@ -141,3 +141,26 @@ drop policy if exists "acesso: dono revoga" on public.acesso;
 create policy "acesso: dono revoga" on public.acesso
   for delete to authenticated
   using (dono_id = (select auth.uid()));
+
+-- ============ Lembrete (Web Push) ============
+-- Uma linha por celular inscrito. O endpoint sai da própria inscrição.
+
+create table if not exists public.push_subs (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  subscription jsonb not null,
+  endpoint     text generated always as (subscription ->> 'endpoint') stored,
+  criado_em    timestamptz not null default now(),
+  unique (user_id, endpoint)
+);
+
+grant select, insert, update, delete on public.push_subs to authenticated;
+revoke all on public.push_subs from anon;
+alter table public.push_subs enable row level security;
+
+-- Cada um só mexe nas próprias inscrições (a Edge Function usa a chave de serviço e lê todas)
+drop policy if exists "push_subs: dono gerencia" on public.push_subs;
+create policy "push_subs: dono gerencia" on public.push_subs
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));

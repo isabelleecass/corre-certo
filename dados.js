@@ -361,6 +361,22 @@ async function ver(conta) {
   sincronizar();
 }
 
+/* ===== Lembrete (Web Push) ===== */
+// Guarda a inscrição deste celular em push_subs (precisa de internet e de login)
+async function salvarPush(sub) {
+  await conectar();
+  if (!sb || !sessao) throw new Error('Entra na conta (e com internet) pra ativar o lembrete.');
+  const { error, status } = await sb.from('push_subs')
+    .upsert({ user_id: sessao.userId, subscription: sub }, { onConflict: 'user_id,endpoint' });
+  if (error) throw new Error(falha(error, status).rede ? 'Sem internet. Tenta de novo quando tiver sinal.' : 'Não deu pra salvar o lembrete: ' + error.message);
+}
+async function removerPush(endpoint) {
+  await conectar();
+  if (!sb || !sessao) return;
+  const { error, status } = await sb.from('push_subs').delete().eq('user_id', sessao.userId).eq('endpoint', endpoint);
+  if (error) throw new Error(falha(error, status).rede ? 'Sem internet. Tenta de novo quando tiver sinal.' : error.message);
+}
+
 /* ===== Quando sincronizar ===== */
 function ligaEventos() {
   if (!configurado) return;
@@ -373,7 +389,7 @@ function ligaEventos() {
 
 export const dados = {
   configurado,
-  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, confirmarCodigo, sair, ver,
+  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, confirmarCodigo, sair, ver, salvarPush, removerPush,
   aoMudar: fn => ouvintes.add(fn),
   get estado() { return estado; },
   get sessao() { return sessao; },

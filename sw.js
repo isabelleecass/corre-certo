@@ -1,7 +1,7 @@
 /* Corre Certo — service worker
    A CADA ATUALIZAÇÃO do app, mude a VERSAO (v2 → v3 → ...).
    Sem isso o celular continua usando os arquivos antigos guardados. */
-const VERSAO = 'v6';
+const VERSAO = 'v7';
 const CACHE = 'corre-certo-' + VERSAO;
 // Biblioteca do Supabase (versão fixa no dados.js): guardada na primeira vez que carrega
 const CDN = 'corre-certo-cdn';
@@ -70,10 +70,40 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
 
   // Arquivos do app: cache primeiro
-  if (req.mode === 'navigate') {
-    // Qualquer abertura da página (inclusive ./?tab=mes) usa o index.html guardado
+  const raiz = new URL('./', self.registration.scope).pathname;
+  if (req.mode === 'navigate' && (url.pathname === raiz || url.pathname === raiz + 'index.html')) {
+    // Abrir o app (inclusive ./?tab=mes) usa o index.html guardado
     e.respondWith(caches.match('./index.html', { cacheName: CACHE }).then(hit => hit || fetch(req)));
     return;
   }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req)));
+});
+
+/* ===== Lembrete (Web Push) ===== */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Bora lançar o corre de ontem?', {
+    body: d.body || 'Toca aqui pra abrir na aba Hoje.',
+    icon: './icons/icon-192.png',
+    tag: 'lembrete',        // um lembrete novo substitui o anterior em vez de empilhar
+    renotify: true,
+    data: { url: d.url || './?tab=hoje' }
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const alvo = new URL((e.notification.data && e.notification.data.url) || './?tab=hoje', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = janelas.find(c => c.url.startsWith(self.registration.scope));
+    if (app) {
+      // App já aberto: pede pra ir pra aba Hoje e traz pra frente
+      app.postMessage({ tipo: 'abrir', tab: 'hoje' });
+      try { await app.focus(); } catch (err) {}
+      return;
+    }
+    await self.clients.openWindow(alvo);
+  })());
 });

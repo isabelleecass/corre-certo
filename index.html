@@ -58,7 +58,6 @@ button{font-family:inherit;cursor:pointer}
 .bar{height:12px;background:var(--bg);border-radius:999px;overflow:hidden}
 .bar>div{height:12px;background:var(--accent);border-radius:999px;transition:width .3s}
 .ok{background:var(--good-bg);color:var(--good);border-radius:16px;padding:14px;text-align:center;font-weight:600;font-size:15px}
-.toggle{display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:0 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font-size:15px;font-weight:600}
 .pill{padding:6px 12px;border-radius:999px;font-size:13px}
 .atalhos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .atalhos button{height:44px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--text);font-size:15px;font-weight:600}
@@ -114,7 +113,7 @@ input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparen
 import { dados } from './dados.js';
 
 const PADRAO = {
-  meta: 3000, folgas: 5, ferias: 0, lembrete: true,
+  meta: 3000, folgas: 5, ferias: 0, lembrete: false,
   fixos: [
     { id: 1, grupo: 'Casa', nome: 'Aluguel', valor: 700 },
     { id: 2, grupo: 'Casa', nome: 'Luz e água', valor: 120 },
@@ -293,10 +292,7 @@ function telaMeta() {
     </div>
   </section>
   <div id="meta-calc" style="display:flex;flex-direction:column;gap:14px"></div>
-  <button type="button" class="toggle" data-act="lembrete" aria-pressed="${!!S.lembrete}" ${dis()}>
-    <span>Lembrete diário às 10h</span>
-    <span class="pill" style="background:${S.lembrete ? 'var(--accent)' : 'var(--line)'};color:${S.lembrete ? '#111214' : 'var(--muted)'}">${S.lembrete ? 'Ligado' : 'Desligado'}</span>
-  </button>
+  ${cardLembrete()}
   ${cardConta()}
   ${cardInstalar()}`;
 }
@@ -385,6 +381,100 @@ function mostraSync() {
   const txt = st.pendente ? 'Sem sinal — vai sincronizar depois' : st.erro;
   el.hidden = !txt || dados.precisaLogin;
   el.textContent = txt || '';
+}
+
+/* ===== Lembrete (Web Push) ===== */
+// estado: carregando | sem-config | sem-suporte | ios-instalar | bloqueado | desligado | ligado
+let push = { estado: 'carregando', msg: '', ocupado: false };
+const VAPID = (window.CORRE_CONFIG || {}).VAPID_PUBLIC_KEY || '';
+function chaveVapid() {
+  const b = atob(VAPID.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - VAPID.length % 4) % 4));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+const swPronto = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, n) => setTimeout(() => n(new Error('O app ainda está carregando. Tenta de novo em instantes.')), 8000))]);
+async function checaPush() {
+  if (!dados.configurado || !VAPID) push.estado = 'sem-config';
+  else if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) push.estado = ehIOS() && !instalado() ? 'ios-instalar' : 'sem-suporte';
+  else if (Notification.permission === 'denied') push.estado = 'bloqueado';
+  else {
+    try {
+      const sub = await (await swPronto()).pushManager.getSubscription();
+      push.estado = sub && Notification.permission === 'granted' ? 'ligado' : 'desligado';
+    } catch (e) { push.estado = 'desligado'; }
+  }
+  if (tab === 'meta' && !dados.precisaLogin && !(document.activeElement && document.activeElement.tagName === 'INPUT')) render();
+}
+function cardLembrete() {
+  if (ro() || push.estado === 'sem-config') return '';
+  const ligado = push.estado === 'ligado';
+  const oc = push.ocupado ? 'disabled' : '';
+  const corpo = {
+    carregando: '',
+    desligado: `<button type="button" class="btn" data-act="push-on" ${oc}>${push.ocupado ? 'Ativando…' : 'Ativar lembrete'}</button>`,
+    ligado: `<button type="button" class="btn-ghost" data-act="push-off" style="color:var(--muted)" ${oc}>${push.ocupado ? 'Desligando…' : 'Desligar lembrete'}</button>`,
+    bloqueado: `<span style="font-size:14px;line-height:1.45;color:var(--bad)">As notificações estão bloqueadas pro Corre Certo. Libera nas configurações do celular (Notificações) e volta aqui.</span>`,
+    'ios-instalar': `<span style="font-size:14px;line-height:1.45;color:#D6D6DA">No iPhone, o lembrete só funciona com o app instalado: no Safari, <b>Compartilhar → Adicionar à Tela de Início</b>, e abra por lá.</span>`,
+    'sem-suporte': `<span style="font-size:14px;line-height:1.45;color:#D6D6DA">Este navegador não recebe notificações.</span>`
+  }[push.estado];
+  return `
+  <section class="card" style="gap:10px">
+    <div class="row"><h2>Lembrete diário</h2>${ligado ? '<span class="pill" style="background:var(--accent);color:#111214">Ligado</span>' : ''}</div>
+    <span style="font-size:14px;line-height:1.45;color:#D6D6DA">Todo dia às 10h: <i>"Bora lançar o corre de ontem?"</i></span>
+    ${corpo}
+    ${push.msg ? `<span style="font-size:14px;line-height:1.4;color:var(--bad)">${esc(push.msg)}</span>` : ''}
+  </section>`;
+}
+async function ativarPush() {
+  push.msg = '';
+  // Pedir permissão tem que ser a primeira coisa depois do toque (exigência do iPhone)
+  let perm = Notification.permission;
+  try { perm = await Notification.requestPermission(); } catch (e) {}
+  if (perm !== 'granted') {
+    if (perm !== 'denied') push.msg = 'Sem permitir as notificações, o lembrete não chega.';
+    return checaPush();
+  }
+  push.ocupado = true; render();
+  let sub = null, salvou = false;
+  try {
+    const reg = await swPronto();
+    sub = await reg.pushManager.getSubscription();
+    // Inscrição feita com outra chave VAPID (trocaram as chaves): refaz
+    const chave = chaveVapid();
+    const antiga = sub && sub.options && sub.options.applicationServerKey;
+    if (antiga && new Uint8Array(antiga).join() !== chave.join()) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+    await dados.salvarPush(sub.toJSON());
+    salvou = true;
+    S.lembrete = true; salvar();
+  } catch (e) {
+    push.msg = e.message || 'Não deu pra ativar o lembrete.';
+    if (sub && !salvou) await sub.unsubscribe().catch(() => {});
+  }
+  push.ocupado = false;
+  await checaPush();
+  render();
+}
+async function desativarPush() {
+  push.msg = ''; push.ocupado = true; render();
+  try {
+    const sub = await (await swPronto()).pushManager.getSubscription();
+    if (sub) {
+      await dados.removerPush(sub.endpoint); // sem internet: avisa e não desliga pela metade
+      await sub.unsubscribe();
+    }
+    S.lembrete = false; salvar();
+  } catch (e) { push.msg = e.message || 'Não deu pra desligar agora.'; }
+  push.ocupado = false;
+  await checaPush();
+  render();
+}
+// Ao abrir o app logado: regrava a inscrição (o celular pode ter trocado o endereço dela)
+async function renovaPush() {
+  if (!dados.sessao || !VAPID || !('PushManager' in window) || Notification.permission !== 'granted') return;
+  try {
+    const sub = await (await swPronto()).pushManager.getSubscription();
+    if (sub) await dados.salvarPush(sub.toJSON());
+  } catch (e) {}
 }
 
 /* ===== Instalar (PWA) ===== */
@@ -514,10 +604,11 @@ main.addEventListener('click', async e => {
   }
   if (act === 'dia') { carregaForm(b.dataset.data); render(); }
   if (act === 'editar') { carregaForm(b.dataset.data); tab = 'hoje'; render(); }
-  if (ro() && ['add', 'rm', 'lembrete', 'salvar-dia'].includes(act)) return;
+  if (act === 'push-on') return ativarPush();
+  if (act === 'push-off') return desativarPush();
+  if (ro() && ['add', 'rm', 'salvar-dia'].includes(act)) return;
   if (act === 'add') { S.fixos.push({ id: Date.now(), grupo: b.dataset.grupo, nome: '', valor: '' }); salvar(); render(); }
   if (act === 'rm') { S.fixos = S.fixos.filter(f => String(f.id) !== b.dataset.id); salvar(); render(); }
-  if (act === 'lembrete') { S.lembrete = !S.lembrete; salvar(); render(); }
   if (act === 'instalar' && pedidoInstalar) {
     pedidoInstalar.prompt();
     pedidoInstalar.userChoice.finally(() => { pedidoInstalar = null; render(); });
@@ -535,7 +626,7 @@ dados.aoMudar(tipo => {
   mostraSync();
   if (tipo === 'status') return;
   montaS();
-  if (tipo === 'conta') { carregaForm(dataAuto ? dataPadrao() : form.data, dataAuto); render(); return; }
+  if (tipo === 'conta') { carregaForm(dataAuto ? dataPadrao() : form.data, dataAuto); render(); renovaPush(); return; }
   if (!mexeu) carregaForm(form.data, dataAuto);
   // Não redesenha no meio da digitação (perderia o foco)
   const foco = document.activeElement;
@@ -551,6 +642,16 @@ document.addEventListener('visibilitychange', () => {
 });
 render();
 dados.conectar(); // carrega o Supabase por trás e sincroniza
+checaPush();
+renovaPush();
+// Tocou na notificação com o app já aberto: o service worker pede pra ir pra aba Hoje
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  if (!e.data || e.data.tipo !== 'abrir') return;
+  tab = e.data.tab;
+  if (tab === 'hoje' && !mexeu) carregaForm(dataPadrao(), true);
+  document.getElementById('main').scrollTop = 0;
+  render();
+});
 
 /* ===== PWA ===== */
 if ('serviceWorker' in navigator) {
