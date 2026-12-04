@@ -169,6 +169,7 @@ async function abrir() {
     if (sessao) {
       donos = (await idb.get('meta', 'donos:' + sessao.userId)) || [];
       nomes = (await idb.get('meta', 'nomes:' + sessao.userId)) || {};
+      vistosPendentes = new Set((await idb.get('meta', 'vistos:' + sessao.userId)) || []);
       vendo = await escolheVendo();
     }
   }
@@ -225,7 +226,7 @@ function conectar() {
 async function aplicaSessao(s) {
   if (!s) {
     if (!sessao) return;
-    sessao = null; donos = []; nomes = {}; vendo = LOCAL; sincronizou = false;
+    sessao = null; donos = []; nomes = {}; vendo = LOCAL; sincronizou = false; recados = []; vistosPendentes = new Set();
     await idb.del('meta', 'sessao');
     await carregaConta(); await contaFila();
     avisa('conta');
@@ -241,6 +242,7 @@ async function aplicaSessao(s) {
     donos = (await idb.get('meta', 'donos:' + sessao.userId)) || [];
     nomes = (await idb.get('meta', 'nomes:' + sessao.userId)) || {};
     vendo = await escolheVendo();
+    recados = []; vistosPendentes = new Set((await idb.get('meta', 'vistos:' + sessao.userId)) || []);
     await carregaConta(); await contaFila();
     avisa('conta');
   }
@@ -306,6 +308,7 @@ function sincronizar() {
         await enviarFila();
         await atualizaDonos();
         await puxar(vendo);
+        await puxarRecados();
         semSinal = false;
       } catch (e) {
         if (e.rede) semSinal = true;
@@ -360,6 +363,46 @@ async function atualizaDonos() {
   vendo = await escolheVendo();
   if (vendo !== antes) await carregaConta();
   avisa('conta');
+}
+
+/* ===== Recados (quem acompanha → dono) ===== */
+// Dono: recados ainda não vistos. Leitor: o último recado que ele deixou pro dono que está vendo.
+let recados = [], vistosPendentes = new Set();
+async function puxarRecados() {
+  // "Vi" tocado sem internet: manda agora
+  for (const id of [...vistosPendentes]) {
+    const { error, status } = await sb.from('recados').update({ visto_em: agora() }).eq('id', id);
+    if (!error) vistosPendentes.delete(id);
+    else if (falha(error, status).rede) throw falha(error, status);
+    else vistosPendentes.delete(id);
+  }
+  await idb.put('meta', [...vistosPendentes], 'vistos:' + sessao.userId);
+  const conta = vendo;
+  const q = sb.from('recados').select('id, dono_id, leitor_id, texto, criado_em, visto_em').eq('dono_id', conta);
+  const { data, error, status } = conta === sessao.userId ? await q : await q.eq('leitor_id', sessao.userId);
+  if (error) { if (falha(error, status).rede) throw falha(error, status); return; } // tabela ainda não criada: sem recados
+  if (conta !== vendo) return;
+  const ord = data.map(r => ({ ...r, id: Number(r.id) })).sort((a, b) => Date.parse(a.criado_em) - Date.parse(b.criado_em));
+  const novo = conta === sessao.userId ? ord.filter(r => !r.visto_em && !vistosPendentes.has(r.id)) : ord.slice(-1);
+  if (igual(novo, recados)) return;
+  recados = novo;
+  avisa('dados');
+}
+async function deixarRecado(texto) {
+  const t = String(texto || '').trim().slice(0, 140);
+  if (!t) throw new Error('Escreve o recado.');
+  await conectar();
+  if (!sb || !sessao || vendo === sessao.userId) throw new Error('Precisa de internet pra mandar o recado.');
+  const { error, status } = await sb.from('recados').insert({ dono_id: vendo, leitor_id: sessao.userId, texto: t });
+  if (error) throw new Error(falha(error, status).rede ? 'Sem internet. Tenta de novo quando tiver sinal.' : 'Não deu pra mandar o recado: ' + error.message);
+  await puxarRecados().catch(() => {});
+}
+async function marcarVisto(id) {
+  recados = recados.filter(r => r.id !== id);
+  vistosPendentes.add(id);
+  if (sessao) await idb.put('meta', [...vistosPendentes], 'vistos:' + sessao.userId);
+  avisa('dados');
+  sincronizarLogo(0);
 }
 
 async function puxar(conta) {
@@ -435,6 +478,7 @@ async function sair() {
 async function ver(conta) {
   if (!sessao || conta === vendo) return;
   vendo = conta;
+  recados = [];
   await idb.put('meta', conta, 'vendo:' + sessao.userId);
   await carregaConta();
   avisa('conta');
@@ -469,9 +513,10 @@ function ligaEventos() {
 
 export const dados = {
   configurado,
-  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, criarConta, esqueciSenha, novaSenha, cancelaRecuperacao, sair, ver, salvarPush, removerPush,
+  abrir, conectar, sincronizar, deixarRecado, marcarVisto, salvarDia, salvarConfig, entrar, criarConta, esqueciSenha, novaSenha, cancelaRecuperacao, sair, ver, salvarPush, removerPush,
   aoMudar: fn => ouvintes.add(fn),
   get estado() { return estado; },
+  get recados() { return recados; },
   get sessao() { return sessao; },
   get vendo() { return vendo; },
   get precisaLogin() { return configurado && !sessao; },

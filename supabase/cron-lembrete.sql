@@ -2,6 +2,7 @@
 --   lembrete-diario: 13:00 UTC = 10:00 em Brasília, "Bora lançar o corre de ontem?"
 --   contas-diario:   12:00 UTC =  9:00 em Brasília, contas que vencem daqui 2 dias e hoje
 --   leitor-diario:   23:00 UTC = 20:00 em Brasília, pra quem acompanha: dono 2+ dias sem lançar ou conta atrasada
+--   recados_avisa:   na hora, quando quem acompanha deixa um recado (precisa da tabela recados do schema.sql)
 -- Atenção: o endereço é /functions/v1/<nome da função>. Se no deploy o Supabase deu outro nome
 -- (ex.: clever-api), troque "lembrete" por ele nas URLs abaixo.
 -- Rode no SQL Editor DEPOIS de publicar a Edge Function "lembrete" e cadastrar os secrets.
@@ -63,6 +64,28 @@ select cron.schedule(
   );
   $$
 );
+
+-- Recado novo → push pro dono (chama a função na hora em que o leitor manda o recado)
+create or replace function public.avisa_recado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/lembrete',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'lembrete_secret')
+    ),
+    body := jsonb_build_object('tipo', 'recado', 'id', new.id),
+    timeout_milliseconds := 30000
+  );
+  return new;
+exception when others then
+  return new; -- sem pg_net ou sem os segredos no Vault: o recado fica salvo, só não avisa
+end $$;
+revoke all on function public.avisa_recado() from public, anon, authenticated;
+drop trigger if exists recados_avisa on public.recados;
+create trigger recados_avisa after insert on public.recados
+  for each row execute function public.avisa_recado();
 
 -- ===== Úteis =====
 -- Ver o agendamento:

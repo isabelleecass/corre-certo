@@ -55,6 +55,9 @@ button{font-family:inherit;cursor:pointer}
 .lbl{font-size:12px;color:var(--muted)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .sequencia{align-self:flex-start;display:flex;gap:6px;align-items:center;padding:8px 14px;border-radius:999px;background:#2E1A0E;border:1px solid #7A3A12;color:#FFB45C;font-size:15px}
+.recado{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:16px;background:#14233A;border:1px solid #2B4E80;color:#DCE9FF}
+.recado .txt{flex:1;display:flex;flex-direction:column;gap:4px;font-size:15px;line-height:1.4;word-break:break-word}
+.recado button{flex:none;height:44px;padding:0 18px;border-radius:12px;border:0;background:#DCE9FF;color:#0E1A2C;font-weight:700;font-size:15px}
 .semana{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;gap:10px;font-size:14px;padding:5px 0}
 .semana .trilho{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
 .semana .trilho>div{height:100%;background:var(--line2);border-radius:999px}
@@ -283,7 +286,7 @@ function telaHoje() {
   const qual = form.data === hoje ? 'do dia' : form.data === ontem ? 'de ontem' : 'do dia ' + form.data.slice(8, 10) + '/' + form.data.slice(5, 7);
   const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" min="0" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}" ${dis()}></label>`;
   const seq = sequencia();
-  return `${avisoContas()}
+  return `${cardRecados()}${avisoContas()}
   ${seq >= 2 ? `<div class="sequencia" role="status">🔥 <b>${seq} dias seguidos</b> lançando</div>` : ''}
   <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
@@ -330,6 +333,36 @@ function sequencia() {
     dia.setDate(dia.getDate() - 1);
   }
   return seq;
+}
+// Recados de quem acompanha: no topo da aba Hoje do dono até ele tocar em "Vi"
+const quandoFoi = isoTs => {
+  const d = new Date(isoTs), hh = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return iso(d) === hojeISO() ? `às ${hh}` : iso(d) === ontemISO() ? `ontem às ${hh}` : `em ${dm(iso(d))} às ${hh}`;
+};
+function cardRecados() {
+  if (ro() || !dados.recados.length) return '';
+  return dados.recados.slice(-3).map(r => `<div class="recado" role="status">
+    <span aria-hidden="true" style="font-size:22px">💬</span>
+    <span class="txt"><span>${esc(r.texto)}</span><span style="font-size:12px;opacity:.75">Recado ${quandoFoi(r.criado_em)}</span></span>
+    <button type="button" data-act="recado-vi" data-id="${r.id}">Vi</button>
+  </div>`).join('');
+}
+let recado = { msg: '', ok: '', ocupado: false };
+// Modo acompanhar: deixar recado e ver se o último já foi visto
+function blocoRecado() {
+  const u = dados.recados[dados.recados.length - 1];
+  return `<div style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)">
+    <label style="font-size:13px">Deixar recado pro ${esc(nomeDono())}
+      <div style="display:flex;gap:8px">
+        <input type="text" id="recado-texto" maxlength="140" placeholder="Ex.: Bora, falta pouco! 💪" style="flex:1;min-width:0;height:48px;font-size:15px" enterkeyhint="send">
+        <button type="button" class="btn" data-act="recado-mandar" style="width:auto;padding:0 16px;height:48px;font-size:15px" ${recado.ocupado ? 'disabled' : ''}>${recado.ocupado ? '…' : 'Mandar'}</button>
+      </div>
+    </label>
+    <span class="lbl" style="font-size:12px;text-align:right" id="recado-conta">0/140</span>
+    ${recado.msg ? `<span style="color:var(--bad);font-size:14px" role="alert">${esc(recado.msg)}</span>` : ''}
+    ${recado.ok ? `<span style="color:var(--good);font-size:14px" role="status">${esc(recado.ok)}</span>` : ''}
+    ${u ? `<span style="font-size:13px;line-height:1.4;color:#D6D6DA">Último recado: “${esc(u.texto)}” · ${u.visto_em ? `<b style="color:var(--good)">Visto ${quandoFoi(u.visto_em)}</b>` : '<b>Ainda não visto</b>'}</span>` : ''}
+  </div>`;
 }
 // Semana de segunda a domingo: faturado x meta da semana (ritmo bruto × dias de trabalho previstos)
 function semana() {
@@ -1198,8 +1231,9 @@ function cardAcompanhar() {
     <div style="display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:30px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)} · ${Math.max(0, c.pct)}%</span></div>
       <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
-      <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> limpos: precisa faturar <b style="color:var(--accent)">${brl(c.porDiaBruto)} por dia</b> (já com gasolina e comida) nos ${c.restantes} dias de trabalho que sobram.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
+      <span style="font-size:14px;line-height:1.4" id="acomp-falta">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> limpos: precisa faturar <b style="color:var(--accent)">${brl(c.porDiaBruto)} por dia</b> (já com gasolina e comida) nos ${c.restantes} dias de trabalho que sobram.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
     </div>
+    ${blocoRecado()}
   </section>`;
 }
 function mostraSync() {
@@ -1445,6 +1479,7 @@ document.getElementById('nav').addEventListener('click', e => {
 const main = document.getElementById('main');
 main.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'recado-texto') { const c = document.getElementById('recado-conta'); if (c) c.textContent = `${t.value.length}/140`; return; }
   if (t.id === 'login-email') { login.email = t.value; return; }
   if (t.id === 'login-senha') return;
   if (ro()) return;
@@ -1468,6 +1503,7 @@ main.addEventListener('keydown', e => {
     e.preventDefault();
     document.querySelector('[data-act=login-ir], [data-act=login-link]')?.click();
   }
+  if (e.key === 'Enter' && e.target.id === 'recado-texto') { e.preventDefault(); document.querySelector('[data-act=recado-mandar]')?.click(); }
   if (e.key === 'Enter' && (e.target.id === 'nova-1' || e.target.id === 'nova-2')) {
     e.preventDefault();
     document.querySelector('[data-act=nova-salvar]')?.click();
@@ -1590,6 +1626,22 @@ main.addEventListener('click', async e => {
     salvar();
     usar = { aberto: false, msg: '' };
     const y = main.scrollTop; render(); main.scrollTop = y;
+    return;
+  }
+  if (act === 'recado-vi') { dados.marcarVisto(Number(b.dataset.id)); render(); return; }
+  if (act === 'recado-mandar') {
+    const campo = document.getElementById('recado-texto'), texto = campo.value;
+    if (!texto.trim()) { recado = { msg: 'Escreve o recado.', ok: '', ocupado: false }; render(); return; }
+    recado = { msg: '', ok: '', ocupado: true }; render();
+    document.getElementById('recado-texto').value = texto;
+    try {
+      await dados.deixarRecado(texto);
+      recado = { msg: '', ok: 'Recado enviado! Ele vê no topo da aba Hoje.', ocupado: false };
+      render();
+    } catch (err) {
+      recado = { msg: err.message, ok: '', ocupado: false }; render();
+      document.getElementById('recado-texto').value = texto;
+    }
     return;
   }
   if (act === 'falar') { ouvir(); return; }

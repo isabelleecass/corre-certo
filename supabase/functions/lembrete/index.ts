@@ -8,6 +8,7 @@
 //   {"tipo":"leitor"}   → 23:00 UTC (20h): pra quem acompanha alguém (tabela acesso), se o dono
 //                         está 2 dias ou mais sem lançar ("O Vinicius tá há 3 dias sem lançar")
 //                         ou tem conta atrasada no mês ("Conta atrasada: Aluguel").
+//   {"tipo":"recado","id":N} → na hora (gatilho no banco): push pro dono com o recado novo.
 //   Pra testar, dá pra mandar também "hoje": "2026-12-08".
 //
 // Secrets (Edge Functions → Secrets):
@@ -75,9 +76,9 @@ const json = (status: number, corpo: unknown) =>
 Deno.serve(async (req) => {
   if (req.headers.get('Authorization') !== `Bearer ${SEGREDO}`) return json(401, { erro: 'não autorizado' });
 
-  let corpo: { tipo?: string; hoje?: string } = {};
+  let corpo: { tipo?: string; hoje?: string; id?: number } = {};
   try { corpo = await req.json(); } catch { /* corpo vazio: lembrete de lançar */ }
-  const tipo = corpo.tipo === 'contas' || corpo.tipo === 'leitor' ? corpo.tipo : 'lancar';
+  const tipo = corpo.tipo === 'contas' || corpo.tipo === 'leitor' || corpo.tipo === 'recado' ? corpo.tipo : 'lancar';
 
   const { data: subs, error } = await sb.from('push_subs').select('id, user_id, subscription');
   if (error) return json(500, { erro: error.message });
@@ -86,6 +87,18 @@ Deno.serve(async (req) => {
   const envios: [Sub, string][] = [];
   if (tipo === 'lancar') {
     for (const s of (subs ?? []) as Sub[]) envios.push([s, MENSAGEM]);
+  } else if (tipo === 'recado') {
+    const id = Number(corpo.id);
+    const { data: rs, error: e1 } = Number.isSafeInteger(id)
+      ? await sb.from('recados').select('id, dono_id, texto, criado_em, visto_em').eq('id', id)
+      : { data: [], error: null };
+    if (e1) return json(500, { erro: e1.message });
+    const r = rs?.[0];
+    // Só recado novo (de até 1 hora) e ainda não visto
+    if (r && !r.visto_em && Date.now() - Date.parse(r.criado_em) < 60 * 60 * 1000) {
+      const msg = JSON.stringify({ title: '💬 Recado novo', body: String(r.texto).slice(0, 140), url: './?tab=hoje', tag: `recado-${r.id}` });
+      for (const s of (subs ?? []) as Sub[]) if (s.user_id === r.dono_id) envios.push([s, msg]);
+    }
   } else if (tipo === 'leitor') {
     const hoje = /^\d{4}-\d{2}-\d{2}$/.test(corpo.hoje ?? '') ? corpo.hoje! : hojeBR();
     const leitores = new Set(((subs ?? []) as Sub[]).map(s => s.user_id));

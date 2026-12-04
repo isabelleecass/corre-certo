@@ -187,3 +187,41 @@ create policy "push_subs: dono gerencia" on public.push_subs
   for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
+
+-- ============ Recados (quem acompanha → dono) ============
+-- O leitor deixa um recado (até 140 letras); aparece no topo da aba Hoje do dono até ele tocar em "Vi".
+create table if not exists public.recados (
+  id        bigint generated always as identity primary key,
+  dono_id   uuid not null references auth.users (id) on delete cascade,
+  leitor_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  texto     text not null check (char_length(btrim(texto)) between 1 and 140),
+  criado_em timestamptz not null default now(),
+  visto_em  timestamptz
+);
+create index if not exists recados_dono_idx on public.recados (dono_id, criado_em desc);
+
+-- Permissões por coluna: o leitor só escolhe dono e texto; o dono só muda visto_em
+revoke all on public.recados from anon, authenticated;
+grant select on public.recados to authenticated;
+grant insert (dono_id, leitor_id, texto) on public.recados to authenticated;
+grant update (visto_em) on public.recados to authenticated;
+grant select, insert, update, delete on public.recados to service_role;
+alter table public.recados enable row level security;
+
+drop policy if exists "recados: leitor cria" on public.recados;
+create policy "recados: leitor cria" on public.recados
+  for insert to authenticated
+  with check (
+    leitor_id = (select auth.uid())
+    and exists (select 1 from public.acesso a where a.dono_id = recados.dono_id and a.leitor_id = (select auth.uid()))
+  );
+drop policy if exists "recados: leitor e dono leem" on public.recados;
+create policy "recados: leitor e dono leem" on public.recados
+  for select to authenticated
+  using (leitor_id = (select auth.uid()) or dono_id = (select auth.uid()));
+drop policy if exists "recados: dono marca visto" on public.recados;
+create policy "recados: dono marca visto" on public.recados
+  for update to authenticated
+  using (dono_id = (select auth.uid()))
+  with check (dono_id = (select auth.uid()));
+-- O aviso no celular do dono (push) é ligado em supabase/cron-lembrete.sql (precisa do endereço da função).
