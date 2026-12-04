@@ -349,6 +349,7 @@ async function sair() {
   const eu = sessao?.userId;
   try { await sb?.auth.signOut({ scope: 'local' }); } catch (e) {}
   if (eu) for (const id of [eu, ...donos]) await idb.del('contas', id); // não deixa dados no aparelho
+  if (eu) await idb.del('meta', 'vendo:' + eu); // no próximo login o modo volta a ser escolhido sozinho
   await aplicaSessao(null);
 }
 async function ver(conta) {

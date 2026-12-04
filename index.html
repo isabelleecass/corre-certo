@@ -65,15 +65,21 @@ button{font-family:inherit;cursor:pointer}
 .atalhos button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#111214}
 nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:10px 10px calc(env(safe-area-inset-bottom) + 12px);background:#16171A;border-top:1px solid var(--line)}
 nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;border:0;border-radius:14px;font-size:12px;font-weight:600;background:transparent;color:var(--muted)}
-nav[hidden]{display:none}
+nav[hidden],nav button[hidden]{display:none}
+nav.dois{grid-template-columns:repeat(2,minmax(0,1fr))}
+.acomp{gap:12px;padding:16px;background:#16242E;border-color:#24475C}
+.acomp .topo{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:#CBE7F7;font-weight:600}
+.acomp .topo button{flex:none;height:34px;padding:0 12px;border:1px solid #3B6A85;border-radius:10px;background:transparent;color:#CBE7F7;font-size:13px;font-weight:600}
+.ultimo{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--good-bg);color:var(--good);font-size:15px}
+.ultimo.alerta{background:#3A1612;color:#FF8A7A;border:1px solid #7A2A20}
+.info-row{display:flex;justify-content:space-between;align-items:center;font-size:15px;padding:10px 0;border-top:1px solid var(--line)}
+.info-row:first-of-type{border-top:0}
 nav button[aria-current=page]{background:var(--accent);color:#111214}
 .atualizar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;justify-content:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;pointer-events:none}
 .atualizar button{pointer-events:auto;width:100%;max-width:456px;min-height:48px;border:0;border-radius:14px;background:var(--accent);color:#111214;font-size:15px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .atualizar[hidden]{display:none}
 .sync{margin:0 20px 6px;padding:10px 14px;border-radius:12px;background:#2B1D16;border:1px solid #5C3A24;color:#FFD2BF;font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}
 .sync[hidden]{display:none}
-.leitura{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 14px;border-radius:16px;background:#16242E;border-color:#24475C;color:#CBE7F7;font-size:14px}
-.leitura button{flex:none;height:36px;padding:0 12px;border:1px solid #3B6A85;border-radius:10px;background:transparent;color:#CBE7F7;font-size:13px;font-weight:600}
 input:disabled{opacity:.75;color:var(--text);-webkit-text-fill-color:var(--text)}
 input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparent}
 </style>
@@ -218,17 +224,17 @@ function telaMes() {
     return `<div class="list-row">
       <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">${nomeDia(d.data)}</span><span class="lbl">${n(d.horas)}h · ${n(d.entregas)} entregas</span></div>
       <div style="display:flex;align-items:center;gap:8px"><span class="big" style="font-size:17px;color:${s < 0 ? 'var(--bad)' : 'var(--good)'}">${s >= 0 ? '+ ' : ''}${sinal(s)}</span>
-      <button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="${ro() ? 'Ver' : 'Editar'} ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>
+      ${ro() ? '' : `<button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="Editar ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>`}</div>
     </div>`;
-  }).join('') : `<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado ainda. Começa pela aba Hoje.</p>`;
+  }).join('') : `<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado ainda.${ro() ? '' : ' Começa pela aba Hoje.'}</p>`;
   const mesNome = new Date().toLocaleDateString('pt-BR', { month: 'long' });
-  return `
+  return `${ro() ? '' : `
   <section class="card" style="gap:10px;padding:18px">
     <span class="lbl" style="font-size:13px">Meta de ${mesNome}</span>
     <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:34px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)}</span></div>
     <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
     <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> em ${c.restantes} dias de trabalho. Dá <b style="color:var(--accent)">${brl(c.porDia)} por dia</b>.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
-  </section>
+  </section>`}
   <div class="grid3">
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Dias rodados</span><span class="big" style="font-size:20px">${c.diasFeitos}</span></div>
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Média/hora</span><span class="big" style="font-size:20px">${c.media ? brl(c.media) : '—'}</span></div>
@@ -266,6 +272,16 @@ function atualizaFixos() {
 }
 
 function telaMeta() {
+  if (ro()) return `
+  <section class="card" style="gap:0">
+    <h2 style="margin-bottom:6px">A meta do parceiro</h2>
+    <div class="info-row"><span>Quer tirar no mês</span><b>${brl(n(S.meta))}</b></div>
+    <div class="info-row"><span>Folgas no mês</span><b>${Math.round(n(S.folgas))}</b></div>
+    <div class="info-row"><span>Dias de férias</span><b>${Math.round(n(S.ferias))}</b></div>
+  </section>
+  <div id="meta-calc" style="display:flex;flex-direction:column;gap:14px"></div>
+  ${cardConta()}
+  ${cardInstalar()}`;
   return `
   <section class="card">
     <h2>${ro() ? 'A meta do parceiro' : 'Você decide o mês'}</h2>
@@ -291,13 +307,13 @@ function atualizaMeta() {
   <section class="card warm" style="gap:8px;padding:18px">
     <span style="font-size:13px">${ro() ? 'Então precisa fazer' : 'Então você precisa fazer'}</span>
     <span class="big" style="font-size:40px;color:var(--accent)">${brl(c.ritmo)} <span style="font-size:18px">por dia</span></span>
-    <span style="font-size:14px;line-height:1.45">São <b>${c.diasTrab} dias de trabalho</b> no mês.${horasDia ? ` Na sua média de ${brl(c.media)}/h, dá umas <b>${horasDia} horas por dia</b>.` : ''}</span>
+    <span style="font-size:14px;line-height:1.45">São <b>${c.diasTrab} dias de trabalho</b> no mês.${horasDia ? ` Na ${ro() ? '' : 'sua '}média de ${brl(c.media)}/h, dá umas <b>${horasDia} horas por dia</b>.` : ''}</span>
   </section>
   <section class="card" style="gap:10px">
     <div class="row" style="font-size:14px"><span>Meta do mês</span><b>${brl(c.meta)}</b></div>
     <div class="row" style="font-size:14px"><span>Gastos fixos</span><b style="color:var(--bad)">− ${brl(c.fixosTotal)}</b></div>
-    <div class="row" style="font-size:15px;padding-top:10px;border-top:1px solid var(--line2)"><b>Fica livre pra você</b><b style="color:${c.livre < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(c.livre)}</b></div>
-    ${c.livre < 0 ? `<span style="font-size:13px;line-height:1.4;color:var(--bad)">Essa meta não cobre nem os fixos. Sobe pelo menos pra ${brl(c.fixosTotal)}.</span>` : ''}
+    <div class="row" style="font-size:15px;padding-top:10px;border-top:1px solid var(--line2)"><b>${ro() ? 'Fica livre' : 'Fica livre pra você'}</b><b style="color:${c.livre < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(c.livre)}</b></div>
+    ${c.livre < 0 ? `<span style="font-size:13px;line-height:1.4;color:var(--bad)">Essa meta não cobre nem os fixos.${ro() ? '' : ` Sobe pelo menos pra ${brl(c.fixosTotal)}.`}</span>` : ''}
   </section>`;
 }
 
@@ -334,10 +350,34 @@ function cardConta() {
     <button type="button" class="btn-ghost" data-act="sair" style="color:var(--muted)">Sair da conta</button>
   </section>`;
 }
-function faixaLeitura() {
+/* ===== Modo acompanhar (leitor vendo os dados do dono) ===== */
+// Quantos dias desde o último lançamento (null = nunca lançou)
+function diasSemLancar() {
+  const lancados = S.dias.filter(d => CAMPOS.some(k => d[k] != null && d[k] !== '')).map(d => d.data).sort();
+  if (!lancados.length) return null;
+  const ult = lancados[lancados.length - 1];
+  return Math.max(0, Math.round((Date.parse(hojeISO() + 'T12:00') - Date.parse(ult + 'T12:00')) / 864e5));
+}
+function cardAcompanhar() {
   if (!ro()) return '';
-  return `<div class="card leitura"><span>👀 Vendo o corre do parceiro. Só leitura.</span>
-    <button type="button" data-act="ver" data-conta="${dados.sessao.userId}">Ver os meus</button></div>`;
+  const c = calc();
+  const d = diasSemLancar();
+  const alerta = d === null || d >= 2;
+  const quando = d === null ? 'nenhum ainda' : d === 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`;
+  const meus = dados.contas.length > 1 ? `<button type="button" data-act="ver" data-conta="${dados.sessao.userId}">Ver os meus</button>` : '';
+  return `
+  <section class="card acomp" aria-label="Acompanhando o parceiro">
+    <div class="topo"><span>👀 Acompanhando o parceiro</span>${meus}</div>
+    <div class="ultimo${alerta ? ' alerta' : ''}">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>Último lançamento: <b>${quando}</b></span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:30px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)} · ${Math.max(0, c.pct)}%</span></div>
+      <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
+      <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b>: dá <b style="color:var(--accent)">${brl(c.porDia)} por dia</b> nos ${c.restantes} dias de trabalho que sobram.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
+    </div>
+  </section>`;
 }
 function mostraSync() {
   const el = document.getElementById('sync');
@@ -395,11 +435,17 @@ function render() {
     main.innerHTML = telaLogin();
     return;
   }
-  document.getElementById('titulo').textContent = (ro() ? TITULOS_LEITURA : TITULOS)[tab];
+  // Modo acompanhar: só Mês e Meta
+  const nav = document.getElementById('nav');
+  const acompanhar = ro();
+  if (acompanhar && (tab === 'hoje' || tab === 'fixos')) tab = 'mes';
+  nav.classList.toggle('dois', acompanhar);
+  nav.querySelectorAll('[data-tab=hoje],[data-tab=fixos]').forEach(b => b.hidden = acompanhar);
+  document.getElementById('titulo').textContent = (acompanhar ? TITULOS_LEITURA : TITULOS)[tab];
   document.querySelectorAll('#nav button').forEach(b => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  const topo = faixaLeitura();
+  const topo = cardAcompanhar();
   if (tab === 'hoje') { main.innerHTML = topo + telaHoje(); atualizaHoje(); }
   if (tab === 'mes') main.innerHTML = topo + telaMes();
   if (tab === 'fixos') { main.innerHTML = topo + telaFixos(); atualizaFixos(); }
