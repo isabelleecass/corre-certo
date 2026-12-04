@@ -295,6 +295,7 @@ function telaHoje() {
     <button type="button" data-act="dia" data-data="${hoje}" aria-pressed="${form.data === hoje}">Hoje</button>
   </div>
   <label>Dia<input type="date" id="f-data" value="${form.data}" max="${hoje}"></label>
+  ${blocoFala()}
   <section class="card"><h2>O que entrou</h2><div class="grid3">
     ${campo('ganho', 'Ganho (R$)', '0.01')}${campo('horas', 'Horas', '0.5')}${campo('entregas', 'Entregas', '1')}
   </div></section>
@@ -808,6 +809,95 @@ function atualizaBV() {
   }
 }
 
+/* ===== Lançar falando (Web Speech API) ===== */
+const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+let fala = { ouvindo: false, ouviu: '', achou: null, msg: '' };
+const NUM_PAL = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10,
+  onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
+  vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
+  cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300, quatrocentos: 400, quinhentos: 500, seiscentos: 600,
+  setecentos: 700, oitocentos: 800, novecentos: 900 };
+// "cento e oitenta" → "180", "mil e duzentos" → "1200"
+function palavrasEmNumeros(t) {
+  const tk = t.split(' '), out = [];
+  for (let i = 0; i < tk.length; i++) {
+    if (!(tk[i] in NUM_PAL) && tk[i] !== 'mil') { out.push(tk[i]); continue; }
+    let total = 0, parte = 0;
+    for (; i < tk.length; i++) {
+      const w = tk[i];
+      if (w in NUM_PAL) parte += NUM_PAL[w];
+      else if (w === 'mil') { total += (parte || 1) * 1000; parte = 0; }
+      else if (w === 'e' && (tk[i + 1] in NUM_PAL || tk[i + 1] === 'mil')) continue;
+      else break;
+    }
+    i--;
+    out.push(String(total + parte));
+  }
+  return out.join(' ');
+}
+// Entende "ganhei 180, 6 horas, 14 entregas, gasolina 25, comida 12" (e variações). Devolve só o que achou.
+function entendeFala(frase) {
+  let t = ' ' + String(frase).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') + ' ';
+  t = t.replace(/r\$\s*/g, ' ').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2')
+    .replace(/[,;:!?]/g, ' ').replace(/\s+/g, ' ');
+  t = palavrasEmNumeros(t.trim());
+  t = ' ' + t.replace(/(\d+) (horas? )?e meia/g, (_, x, h) => `${Number(x) + 0.5} ${h || ''}`) + ' ';
+  const N = '(\\d+(?:\\.\\d+)?)(?![\\d.])';
+  const VAL = '\\s*(?:de |foi |deu |uns |com |no |na )?(?:reais )?' + N;
+  const UNID = '\\s*(?:horas?|hrs?|h|entregas?|corridas?|pedidos?|viagens?|km)\\b';
+  const achar = res => { for (const r of res) { const m = t.match(new RegExp(r)); if (m) return Number(m[1]); } return undefined; };
+  const r = {
+    horas: achar([N + '\\s*(?:horas?|hrs?|h)\\b']),
+    entregas: achar([N + '\\s*(?:entregas?|corridas?|pedidos?|viagens?)\\b']),
+    ganho: achar(['\\b(?:ganhei|fiz|faturei|faturamento|ganho|recebi|tirei|entrou|apurei)' + VAL + '(?!' + UNID + ')']),
+    gas: achar(['\\b(?:gasolina|abasteci|abastecimento|combustivel|gas|posto)' + VAL, N + '\\s*(?:reais )?(?:de|na|no|em) (?:gasolina|combustivel|posto)']),
+    comida: achar(['\\b(?:comida|almoco|almocei|lanche|lanchei|janta|jantei|jantar|cafe|marmita|refeicao)' + VAL, N + '\\s*(?:reais )?(?:de|na|no|em) (?:comida|almoco|lanche|janta|marmita)']),
+    outros: achar(['\\b(?:outros?|outras coisas|extras?)' + VAL])
+  };
+  for (const k of Object.keys(r)) if (r[k] === undefined) delete r[k];
+  if (r.entregas != null) r.entregas = Math.round(r.entregas);
+  return r;
+}
+const ROTULO_FALA = { ganho: v => `Ganho ${brl(v)}`, horas: v => `${String(v).replace('.', ',')} h`, entregas: v => `${v} entregas`,
+  gas: v => `Gasolina ${brl(v)}`, comida: v => `Comida ${brl(v)}`, outros: v => `Outros ${brl(v)}` };
+function blocoFala() {
+  if (!Reconhecedor || ro()) return '';
+  const caixa = fala.msg ? `<div class="aviso-laranja" role="status">${esc(fala.msg)}</div>`
+    : fala.achou ? `<div class="card" style="gap:6px;padding:14px;border-radius:16px" role="status" id="fala-entendeu">
+        <span class="lbl" style="font-size:13px">Ouvi: “${esc(fala.ouviu)}”</span>
+        <span style="font-size:15px;line-height:1.45">Entendi: <b>${CAMPOS.filter(k => k in fala.achou).map(k => ROTULO_FALA[k](fala.achou[k])).join(' · ')}</b></span>
+        <span style="font-size:14px;color:var(--accent)">Confere os campos abaixo e toque em ${S.dias.some(d => d.data === form.data) ? '"Atualizar o dia"' : '"Salvar o dia"'}.</span>
+      </div>` : '';
+  return `<button type="button" class="btn-ghost" data-act="falar" style="min-height:52px;flex:none" ${fala.ouvindo ? 'aria-pressed="true"' : ''}>${fala.ouvindo ? '🎙️ Ouvindo… fala o corre do dia' : '🎤 Lançar falando'}</button>
+  ${fala.ouvindo ? '<span class="lbl" style="font-size:13px;text-align:center">Ex.: "ganhei 180, 6 horas, 14 entregas, gasolina 25, comida 12"</span>' : ''}
+  ${caixa}`;
+}
+let rec = null;
+function ouvir() {
+  if (fala.ouvindo) { try { rec?.stop(); } catch (e) {} return; }
+  rec = new Reconhecedor();
+  rec.lang = 'pt-BR'; rec.interimResults = false; rec.maxAlternatives = 1; rec.continuous = false;
+  fala = { ouvindo: true, ouviu: '', achou: null, msg: '' };
+  rec.onresult = e => {
+    const txt = Array.from(e.results).map(r => r[0].transcript).join(' ').trim();
+    const achou = entendeFala(txt);
+    fala.ouviu = txt;
+    if (!Object.keys(achou).length) { fala.msg = `Ouvi “${txt}”, mas não achei nenhum valor. Tenta assim: "ganhei 180, 6 horas, 14 entregas, gasolina 25, comida 12".`; return; }
+    fala.achou = achou;
+    for (const [k, v] of Object.entries(achou)) form[k] = String(v);
+    mexeu = true;
+  };
+  rec.onerror = e => {
+    fala.msg = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'O microfone tá bloqueado. Libera o microfone pro app nas configurações do navegador.'
+      : e.error === 'no-speech' ? 'Não ouvi nada. Toca no microfone e fala de novo.'
+      : e.error === 'network' ? 'Pra entender a fala precisa de internet.'
+      : e.error === 'aborted' ? '' : 'Não deu pra ouvir (' + e.error + ').';
+  };
+  rec.onend = () => { fala.ouvindo = false; if (tab === 'hoje') render(); };
+  try { rec.start(); } catch (e) { fala = { ouvindo: false, ouviu: '', achou: null, msg: 'Não deu pra ligar o microfone.' }; }
+  render();
+}
+
 /* ===== Backup (CSV) ===== */
 // Separador ";" e vírgula nos decimais: é o que o Excel em português abre direto
 const celula = v => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
@@ -1245,6 +1335,7 @@ window.addEventListener('appinstalled', () => { pedidoInstalar = null; if (ajust
 // mexeu: a pessoa já digitou algo no formulário
 let dataAuto = false, mexeu = false;
 function carregaForm(data, auto = false) {
+  if (!fala.ouvindo) fala = { ouvindo: false, ouviu: '', achou: null, msg: '' };
   dataAuto = auto;
   mexeu = false;
   const r = S.dias.find(d => d.data === data) || {};
@@ -1501,6 +1592,7 @@ main.addEventListener('click', async e => {
     const y = main.scrollTop; render(); main.scrollTop = y;
     return;
   }
+  if (act === 'falar') { ouvir(); return; }
   if (act === 'csv-dias') { csvDias(); return; }
   if (act === 'csv-contas') { csvContas(); return; }
   if (act === 'sug-add') {
