@@ -746,6 +746,41 @@ function atualizaBV() {
   }
 }
 
+/* ===== Backup (CSV) ===== */
+// Separador ";" e vírgula nos decimais: é o que o Excel em português abre direto
+const celula = v => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const numCSV = v => (v === '' || v == null) ? '' : String(Math.round(n(v) * 100) / 100).replace('.', ',');
+const dataBR = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '';
+function baixaCSV(nome, linhas) {
+  const texto = '\ufeff' + linhas.map(l => l.map(celula).join(';')).join('\r\n') + '\r\n';
+  const url = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: nome });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function csvDias() {
+  const linhas = [['data', 'ganho', 'horas', 'entregas', 'gasolina', 'comida', 'outros', 'liquido']];
+  for (const d of [...S.dias].sort((a, b) => a.data.localeCompare(b.data)))
+    linhas.push([dataBR(d.data), numCSV(d.ganho), numCSV(d.horas), numCSV(d.entregas), numCSV(d.gas), numCSV(d.comida), numCSV(d.outros),
+      numCSV(n(d.ganho) - n(d.gas) - n(d.comida) - n(d.outros))]);
+  baixaCSV(`corre-certo-dias-${hojeISO()}.csv`, linhas);
+}
+function csvContas() {
+  const linhas = [['conta', 'grupo', 'valor', 'vencimento', 'mes', 'pago_em']];
+  const meses = Object.keys(S.pagos).sort();
+  for (const f of S.fixos) {
+    const base = [f.nome || 'Sem nome', f.grupo, numCSV(f.valor), diaValido(f.dia) ? 'dia ' + diaValido(f.dia) : 'sem vencimento'];
+    const pagas = meses.filter(m => S.pagos[m][String(f.id)]);
+    if (!pagas.length) linhas.push([...base, '', '']);
+    for (const m of pagas) linhas.push([...base, `${m.slice(5, 7)}/${m.slice(0, 4)}`, dataBR(S.pagos[m][String(f.id)])]);
+  }
+  // Pagamentos de contas que já foram tiradas da lista
+  const ids = new Set(S.fixos.map(f => String(f.id)));
+  for (const m of meses) for (const [id, data] of Object.entries(S.pagos[m]))
+    if (!ids.has(id)) linhas.push(['(conta removida)', '', '', '', `${m.slice(5, 7)}/${m.slice(0, 4)}`, dataBR(data)]);
+  baixaCSV(`corre-certo-contas-${hojeISO()}.csv`, linhas);
+}
+
 /* ===== Fechamento do mês ===== */
 // Primeira vez que abre num mês novo: "Como foi <mês>" e depois "Bora pro <mês novo>"
 let fech = { passo: 1 }, fechNaTela = false;
@@ -821,6 +856,12 @@ function telaAjustes() {
   ${cardLembrete()}
   ${cardConta()}
   ${cardInstalar()}
+  <section class="card" style="gap:10px">
+    <h2>Backup</h2>
+    <span class="lbl" style="font-size:13px;line-height:1.45">Planilhas (CSV) que abrem no Excel ou no Google Planilhas.</span>
+    <button type="button" class="btn-ghost" data-act="csv-dias">Exportar meus dados (CSV)</button>
+    <button type="button" class="btn-ghost" data-act="csv-contas">Exportar contas e pagamentos (CSV)</button>
+  </section>
   <button type="button" class="btn-ghost" data-act="bv-refazer">Refazer configuração inicial</button>`;
 }
 const opcoesDia = d => `<option value=""${diaValido(d) ? '' : ' selected'}>Sem vencimento</option>` +
@@ -1374,6 +1415,8 @@ main.addEventListener('click', async e => {
   if (act === 'bv-voltar') return irPasso(bv.passo - 1);
   if (act === 'bv-sair') { bv.refazer = false; bv.chave = null; ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'bv-refazer') { bv = { refazer: true, passo: 1, chave: chavePasso() }; ajustes = false; document.getElementById('main').scrollTop = 0; render(); return; }
+  if (act === 'csv-dias') { csvDias(); return; }
+  if (act === 'csv-contas') { csvContas(); return; }
   if (act === 'sug-add') {
     if (!S.fixos.some(f => f.nome === b.dataset.nome)) {
       const id = novoId();

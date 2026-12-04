@@ -1,7 +1,7 @@
 /* Corre Certo — service worker
    A CADA ATUALIZAÇÃO do app, mude a VERSAO (v2 → v3 → ...).
    Sem isso o celular continua usando os arquivos antigos guardados. */
-const VERSAO = 'v21';
+const VERSAO = 'v22';
 const CACHE = 'corre-certo-' + VERSAO;
 // Biblioteca do Supabase (versão fixa no dados.js): guardada na primeira vez que carrega
 const CDN = 'corre-certo-cdn';
