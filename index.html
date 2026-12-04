@@ -118,7 +118,7 @@ input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparen
     <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
       <button type="button" class="voltar" id="btn-voltar" hidden>‹ Voltar</button>
       <span class="date" id="hoje-data"></span>
-      <span class="title" id="titulo">Fala, parceiro</span>
+      <span class="title" id="titulo">Fala, Vinicius</span>
     </div>
     <button type="button" class="icon-btn" id="btn-ajustes" aria-label="Ajustes" style="width:48px;height:48px;border-radius:14px;color:var(--text)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </header>
@@ -134,6 +134,7 @@ input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparen
 
 <script src="./config.js"></script>
 <script type="module">
+const NOME = 'Vinicius'; // quem lança o corre (aparece nos títulos e no modo acompanhar)
 /* ===== Dados =====
    dados.js guarda tudo no aparelho (IndexedDB) e, com o Supabase configurado
    em config.js, sincroniza com a nuvem. S é o que está na tela agora. */
@@ -223,8 +224,8 @@ function calc() {
 }
 
 /* ===== Telas ===== */
-const TITULOS = { hoje: 'Fala, parceiro', mes: 'Seu mês', contas: 'Contas do mês', meta: 'Sua meta' };
-const TITULOS_LEITURA = { hoje: 'Corre do parceiro', mes: 'Mês do parceiro', contas: 'Contas do parceiro', meta: 'Meta do parceiro' };
+const TITULOS = { hoje: `Fala, ${NOME}`, mes: 'Seu mês', contas: 'Contas do mês', meta: 'Sua meta' };
+const TITULOS_LEITURA = { hoje: `Corre do ${NOME}`, mes: `Mês do ${NOME}`, contas: `Contas do ${NOME}`, meta: `Meta do ${NOME}` };
 
 function telaHoje() {
   const c = calc();
@@ -371,7 +372,7 @@ function avisoContas() {
 let ajustes = false;
 function telaAjustes() {
   if (ro()) return `
-  <section class="card"><span style="font-size:14px;line-height:1.45;color:#D6D6DA">Você está acompanhando o parceiro: meta e contas só ele muda. Pra mexer nas suas, toque em "Meus dados" abaixo.</span></section>
+  <section class="card"><span style="font-size:14px;line-height:1.45;color:#D6D6DA">Você está acompanhando o ${NOME}: meta e contas só ele muda. Pra mexer nas suas, toque em "Meus dados" abaixo.</span></section>
   ${cardConta()}
   ${cardInstalar()}`;
   return `
@@ -433,7 +434,7 @@ function atualizaFixos() {
 function telaMeta() {
   return `
   <section class="card" style="gap:0">
-    <div class="row" style="margin-bottom:6px"><h2>${ro() ? 'A meta do parceiro' : 'Sua meta'}</h2>${ro() ? '' : '<button type="button" class="link" data-act="ajustes">Mudar ⚙️</button>'}</div>
+    <div class="row" style="margin-bottom:6px"><h2>${ro() ? `A meta do ${NOME}` : 'Sua meta'}</h2>${ro() ? '' : '<button type="button" class="link" data-act="ajustes">Mudar ⚙️</button>'}</div>
     <div class="info-row"><span>${ro() ? 'Quer tirar no mês' : 'Quero tirar no mês'}</span><b>${brl(n(S.meta))}</b></div>
     <div class="info-row"><span>Folgas no mês</span><b>${Math.max(0, Math.round(n(S.folgas)))}</b></div>
     <div class="info-row"><span>Dias de férias</span><b>${Math.max(0, Math.round(n(S.ferias)))}</b></div>
@@ -486,7 +487,7 @@ function cardConta() {
     ${contas.length > 1 ? `
     <span class="lbl" style="font-size:13px">Ver os dados de</span>
     <div class="atalhos" role="group" aria-label="Ver os dados de">
-      ${contas.map(c => `<button type="button" data-act="ver" data-conta="${c.id}" aria-pressed="${c.id === dados.vendo}">${esc(c.nome)}</button>`).join('')}
+      ${contas.map(c => `<button type="button" data-act="ver" data-conta="${c.id}" aria-pressed="${c.id === dados.vendo}">${esc(c.nome === 'Do parceiro' ? `Do ${NOME}` : c.nome)}</button>`).join('')}
     </div>` : ''}
     <button type="button" class="btn-ghost" data-act="sair" style="color:var(--muted)">Sair da conta</button>
   </section>`;
@@ -507,8 +508,8 @@ function cardAcompanhar() {
   const quando = d === null ? 'nenhum ainda' : d === 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`;
   const meus = dados.contas.length > 1 ? `<button type="button" data-act="ver" data-conta="${dados.sessao.userId}">Ver os meus</button>` : '';
   return `
-  <section class="card acomp" aria-label="Acompanhando o parceiro">
-    <div class="topo"><span>👀 Acompanhando o parceiro</span>${meus}</div>
+  <section class="card acomp" aria-label="Acompanhando o ${NOME}">
+    <div class="topo"><span>👀 Acompanhando o ${NOME}</span>${meus}</div>
     <div class="ultimo${alerta ? ' alerta' : ''}">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex:none"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
       <span>Último lançamento: <b>${quando}</b></span>
