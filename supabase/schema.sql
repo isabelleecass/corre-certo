@@ -1,0 +1,143 @@
+-- Corre Certo — tabelas, regras de acesso (RLS) e "o mais recente ganha"
+-- Cole tudo no Supabase: SQL Editor → New query → Run.
+-- Pode rodar de novo sem medo: só cria o que ainda não existe e recria as políticas.
+
+-- ============ Tabelas ============
+
+create table if not exists public.dias (
+  id            bigint generated always as identity primary key,
+  user_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  data          date not null,
+  ganho         numeric(10,2),
+  horas         numeric(5,2),
+  entregas      integer,
+  gas           numeric(10,2),
+  comida        numeric(10,2),
+  outros        numeric(10,2),
+  atualizado_em timestamptz not null default now(),
+  unique (user_id, data)
+);
+
+create table if not exists public.config (
+  user_id       uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  meta          numeric(10,2) not null default 3000,
+  folgas        integer not null default 5,
+  ferias        integer not null default 0,
+  fixos         jsonb not null default '[]'::jsonb,
+  lembrete      boolean not null default true,
+  atualizado_em timestamptz not null default now()
+);
+
+-- Quem pode ver os dados de quem: o leitor_id vê (só lê) os dados do dono_id
+create table if not exists public.acesso (
+  dono_id   uuid not null references auth.users (id) on delete cascade,
+  leitor_id uuid not null references auth.users (id) on delete cascade,
+  primary key (dono_id, leitor_id),
+  check (dono_id <> leitor_id)
+);
+create index if not exists acesso_leitor_idx on public.acesso (leitor_id);
+
+-- ============ Conflito: ganha o atualizado_em mais recente ============
+-- Se chegar uma alteração mais velha do que a que já está salva
+-- (ex.: celular que ficou offline e sincronizou depois), ela é ignorada.
+
+create or replace function public.mais_recente_ganha()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.atualizado_em < old.atualizado_em then
+    return null;  -- mantém o registro que já estava
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists dias_mais_recente_ganha on public.dias;
+create trigger dias_mais_recente_ganha
+  before update on public.dias
+  for each row execute function public.mais_recente_ganha();
+
+drop trigger if exists config_mais_recente_ganha on public.config;
+create trigger config_mais_recente_ganha
+  before update on public.config
+  for each row execute function public.mais_recente_ganha();
+
+-- ============ Permissões ============
+
+grant select, insert, update, delete on public.dias, public.config to authenticated;
+grant select, insert, delete on public.acesso to authenticated;
+revoke all on public.dias, public.config, public.acesso from anon;
+
+alter table public.dias   enable row level security;
+alter table public.config enable row level security;
+alter table public.acesso enable row level security;
+
+-- dias: o dono lê e escreve; quem está em acesso como leitor só lê
+drop policy if exists "dias: dono e leitores leem" on public.dias;
+create policy "dias: dono e leitores leem" on public.dias
+  for select to authenticated
+  using (
+    user_id = (select auth.uid())
+    or exists (select 1 from public.acesso a
+               where a.dono_id = dias.user_id and a.leitor_id = (select auth.uid()))
+  );
+
+drop policy if exists "dias: dono insere" on public.dias;
+create policy "dias: dono insere" on public.dias
+  for insert to authenticated
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "dias: dono altera" on public.dias;
+create policy "dias: dono altera" on public.dias
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "dias: dono apaga" on public.dias;
+create policy "dias: dono apaga" on public.dias
+  for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+-- config: mesma regra
+drop policy if exists "config: dono e leitores leem" on public.config;
+create policy "config: dono e leitores leem" on public.config
+  for select to authenticated
+  using (
+    user_id = (select auth.uid())
+    or exists (select 1 from public.acesso a
+               where a.dono_id = config.user_id and a.leitor_id = (select auth.uid()))
+  );
+
+drop policy if exists "config: dono insere" on public.config;
+create policy "config: dono insere" on public.config
+  for insert to authenticated
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "config: dono altera" on public.config;
+create policy "config: dono altera" on public.config
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "config: dono apaga" on public.config;
+create policy "config: dono apaga" on public.config
+  for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+-- acesso: dono e leitor veem a linha; só o dono dá ou tira acesso
+drop policy if exists "acesso: dono e leitor veem" on public.acesso;
+create policy "acesso: dono e leitor veem" on public.acesso
+  for select to authenticated
+  using (dono_id = (select auth.uid()) or leitor_id = (select auth.uid()));
+
+drop policy if exists "acesso: dono concede" on public.acesso;
+create policy "acesso: dono concede" on public.acesso
+  for insert to authenticated
+  with check (dono_id = (select auth.uid()));
+
+drop policy if exists "acesso: dono revoga" on public.acesso;
+create policy "acesso: dono revoga" on public.acesso
+  for delete to authenticated
+  using (dono_id = (select auth.uid()));

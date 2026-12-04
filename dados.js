@@ -1,0 +1,391 @@
+/* Corre Certo — camada de dados
+   - Cópia local em IndexedDB: o app abre na hora e funciona sem internet.
+   - Com o Supabase configurado (config.js), sincroniza com a nuvem.
+   - Fila offline: o que foi salvo sem sinal fica guardado e é enviado quando
+     a internet volta (evento "online", ao abrir o app e ao voltar pra ele).
+   - Conflito: ganha o registro com atualizado_em mais recente. O banco garante
+     isso (trigger em supabase/schema.sql) e a cópia local segue a mesma regra. */
+
+const SUPABASE_ESM = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm';
+
+const CFG = window.CORRE_CONFIG || {};
+const configurado = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
+const LOCAL = 'local'; // conta usada quando não tem login (ou antes do primeiro login)
+const CAMPOS_DIA = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
+const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos'];
+
+const agora = () => new Date().toISOString();
+const ms = t => Date.parse(t || 0) || 0;
+const num = v => (v === '' || v == null) ? null : (parseFloat(String(v).replace(',', '.')) || 0);
+const inteiro = v => { const x = num(v); return x == null ? null : Math.round(x); };
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/* ===== IndexedDB ===== */
+let db;
+function abrirDB() {
+  return new Promise((ok, erro) => {
+    const r = indexedDB.open('corre-certo', 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('contas');                  // id da conta → { config, dias }
+      r.result.createObjectStore('fila', { keyPath: 'chave' }); // o que falta enviar
+      r.result.createObjectStore('meta');                    // sessão, escolhas, etc.
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => erro(r.error);
+  });
+}
+function pedido(store, modo, fn) {
+  return new Promise((ok, erro) => {
+    const t = db.transaction(store, modo);
+    const r = fn(t.objectStore(store));
+    t.oncomplete = () => ok(r ? r.result : undefined);
+    t.onerror = t.onabort = () => erro(t.error);
+  });
+}
+const idb = {
+  get: (st, k) => pedido(st, 'readonly', s => s.get(k)),
+  all: st => pedido(st, 'readonly', s => s.getAll()),
+  put: (st, v, k) => pedido(st, 'readwrite', s => (k === undefined ? s.put(v) : s.put(v, k))),
+  del: (st, k) => pedido(st, 'readwrite', s => s.delete(k))
+};
+
+/* ===== Formatos ===== */
+// Mesmo formato pra registro local e vindo do servidor (a ordem das chaves importa pra comparar)
+function fazDia(r, ts) {
+  const d = { data: String(r.data).slice(0, 10) };
+  CAMPOS_DIA.forEach(k => d[k] = k === 'entregas' ? inteiro(r[k]) : num(r[k]));
+  d.atualizado_em = ts ?? r.atualizado_em;
+  return d;
+}
+function fazConfig(c, ts) {
+  const o = {};
+  CAMPOS_CFG.forEach(k => o[k] = c[k] === undefined ? null : structuredClone(c[k]));
+  o.atualizado_em = ts ?? c.atualizado_em;
+  return o;
+}
+// Linhas pro banco
+const linhaDia = (uid, d) => ({ user_id: uid, ...fazDia(d) });
+const linhaConfig = (uid, c) => ({
+  user_id: uid,
+  meta: num(c.meta) ?? 0,
+  folgas: inteiro(c.folgas) ?? 0,
+  ferias: inteiro(c.ferias) ?? 0,
+  lembrete: !!c.lembrete,
+  fixos: (c.fixos || []).map(f => ({ id: f.id, grupo: f.grupo, nome: f.nome ?? '', valor: num(f.valor) })),
+  atualizado_em: c.atualizado_em
+});
+// Junta duas cópias: em cada dia (e na config) fica o atualizado_em mais recente.
+// Empate: fica o de "a" (a cópia local), pra não apagar o que está sendo digitado.
+function junta(a, b) {
+  const dias = new Map((a.dias || []).map(d => [d.data, d]));
+  for (const d of b.dias || []) {
+    const x = dias.get(d.data);
+    if (!x || ms(d.atualizado_em) > ms(x.atualizado_em)) dias.set(d.data, d);
+  }
+  let config = a.config || null;
+  if (b.config && (!config || ms(b.config.atualizado_em) > ms(config.atualizado_em))) config = b.config;
+  return { config, dias: [...dias.values()].sort((x, y) => x.data.localeCompare(y.data)) };
+}
+
+/* ===== Estado ===== */
+let sb = null;          // cliente do Supabase (depois que carregou)
+let sessao = null;      // { userId, email }
+let vendo = LOCAL;      // conta que está na tela
+let donos = [];         // contas que me deram acesso de leitura
+let estado = { config: null, dias: [] };
+let naFila = 0, semSinal = false, erroSync = '';
+const ouvintes = new Set();
+const avisa = tipo => ouvintes.forEach(f => { try { f(tipo); } catch (e) { console.error(e); } });
+
+async function carregaConta() {
+  const c = (await idb.get('contas', vendo)) || {};
+  estado = { config: c.config || null, dias: c.dias || [] };
+}
+const gravaConta = () => idb.put('contas', { config: estado.config, dias: estado.dias }, vendo);
+async function contaFila() {
+  naFila = sessao ? (await idb.all('fila')).filter(i => i.conta === sessao.userId).length : 0;
+}
+async function escolheVendo() {
+  const v = await idb.get('meta', 'vendo:' + sessao.userId);
+  if (v && (v === sessao.userId || donos.includes(v))) return v;
+  return donos[0] || sessao.userId; // quem tem acesso a alguém abre direto no corre dele
+}
+function enfileira(tabela, conta, linha) {
+  const chave = tabela === 'config' ? `config:${conta}` : `dias:${conta}:${linha.data}`;
+  return idb.put('fila', { chave, tabela, conta, linha }); // mesma chave = substitui (fica só o último)
+}
+
+/* ===== Abrir ===== */
+async function abrir() {
+  db = await abrirDB();
+  await migrarLocalStorage();
+  if (configurado) {
+    sessao = (await idb.get('meta', 'sessao')) || null;
+    if (sessao) {
+      donos = (await idb.get('meta', 'donos:' + sessao.userId)) || [];
+      vendo = await escolheVendo();
+    }
+  }
+  await carregaConta();
+  await contaFila();
+  ligaEventos();
+}
+
+// Dados da versão antiga (localStorage) viram a conta "local"; no primeiro login vão pra nuvem
+async function migrarLocalStorage() {
+  if (await idb.get('meta', 'migrado')) return;
+  let velho = null;
+  try { velho = JSON.parse(localStorage.getItem('corre-certo-v1')); } catch (e) {}
+  if (velho) {
+    const ts = agora();
+    await idb.put('contas', {
+      config: fazConfig(velho, ts),
+      dias: (velho.dias || []).filter(d => d && d.data).map(d => fazDia(d, ts))
+    }, LOCAL);
+  }
+  await idb.put('meta', true, 'migrado'); // o localStorage antigo fica lá como cópia de segurança
+}
+
+/* ===== Conectar ao Supabase ===== */
+let conectando = null;
+function conectar() {
+  if (!configurado) return Promise.resolve();
+  if (sb) return Promise.resolve();
+  return conectando ||= (async () => {
+    try {
+      const { createClient } = await import(SUPABASE_ESM);
+      sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'corre-certo-auth' }
+      });
+    } catch (e) {
+      // Sem internet e sem a biblioteca guardada: segue offline e tenta de novo quando voltar
+      conectando = null;
+      semSinal = true;
+      avisa('status');
+      return;
+    }
+    sb.auth.onAuthStateChange((ev, s) => setTimeout(() => {
+      if (ev === 'SIGNED_OUT') aplicaSessao(null);
+      else if (s) aplicaSessao(s);
+      // Abriu sem sessão válida: só desloga se tiver internet (offline o token pode só ter vencido)
+      else if (ev === 'INITIAL_SESSION' && navigator.onLine) aplicaSessao(null);
+    }, 0));
+    avisa('status');
+  })();
+}
+
+async function aplicaSessao(s) {
+  if (!s) {
+    if (!sessao) return;
+    sessao = null; donos = []; vendo = LOCAL;
+    await idb.del('meta', 'sessao');
+    await carregaConta(); await contaFila();
+    avisa('conta');
+    return;
+  }
+  const novo = { userId: s.user.id, email: s.user.email };
+  const trocou = !sessao || sessao.userId !== novo.userId;
+  sessao = novo;
+  await idb.put('meta', sessao, 'sessao');
+  if (trocou) {
+    await adotarLocal();
+    donos = (await idb.get('meta', 'donos:' + sessao.userId)) || [];
+    vendo = await escolheVendo();
+    await carregaConta(); await contaFila();
+    avisa('conta');
+  }
+  sincronizar();
+}
+
+// Primeiro login neste aparelho: o que estava só no aparelho vai pra conta (e pra nuvem)
+async function adotarLocal() {
+  const local = await idb.get('contas', LOCAL);
+  if (!local || (!local.config && !(local.dias || []).length)) return;
+  const minha = (await idb.get('contas', sessao.userId)) || { config: null, dias: [] };
+  await idb.put('contas', junta(minha, local), sessao.userId);
+  if (local.config) await enfileira('config', sessao.userId, local.config);
+  for (const d of local.dias || []) await enfileira('dias', sessao.userId, d);
+  await idb.del('contas', LOCAL);
+}
+
+/* ===== Salvar ===== */
+async function salvarDia(reg) {
+  if (dados.soLeitura) return;
+  const d = fazDia(reg, agora());
+  estado.dias = estado.dias.filter(x => x.data !== d.data).concat(d).sort((x, y) => x.data.localeCompare(y.data));
+  await gravaConta();
+  if (sessao) {
+    await enfileira('dias', sessao.userId, d);
+    await contaFila(); avisa('status');
+    sincronizarLogo(0);
+  }
+}
+async function salvarConfig(c) {
+  if (dados.soLeitura) return;
+  estado.config = fazConfig(c, agora());
+  await gravaConta();
+  if (sessao) {
+    await enfileira('config', sessao.userId, estado.config);
+    await contaFila(); avisa('status');
+    sincronizarLogo(1500); // espera parar de digitar
+  }
+}
+
+/* ===== Sincronizar ===== */
+function falha(error, status) {
+  const msg = error?.message || String(error);
+  const e = new Error(msg);
+  e.status = status;
+  e.rede = !navigator.onLine || !status || /fetch|network|load failed|internet/i.test(msg);
+  return e;
+}
+
+let timer = null;
+function sincronizarLogo(espera) { clearTimeout(timer); timer = setTimeout(sincronizar, espera); }
+
+let rodando = null, denovo = false;
+function sincronizar() {
+  if (!configurado || !sessao) return Promise.resolve();
+  if (!sb) return conectar();          // a sessão vem pelo onAuthStateChange, que chama de novo
+  if (rodando) { denovo = true; return rodando; }
+  rodando = (async () => {
+    do {
+      denovo = false;
+      try {
+        if (!navigator.onLine) throw falha('offline', 0);
+        await enviarFila();
+        await atualizaDonos();
+        await puxar(vendo);
+        semSinal = false;
+      } catch (e) {
+        if (e.rede) semSinal = true;
+        else { erroSync = 'Não deu pra sincronizar agora. Tenta de novo daqui a pouco.'; console.warn(e); }
+      }
+      await contaFila();
+      if (!naFila && !semSinal) erroSync = '';
+      avisa('status');
+    } while (denovo);
+  })().finally(() => { rodando = null; });
+  return rodando;
+}
+
+async function enviarFila() {
+  const itens = (await idb.all('fila')).filter(i => i.conta === sessao.userId);
+  for (const it of itens) {
+    const linha = it.tabela === 'dias' ? linhaDia(it.conta, it.linha) : linhaConfig(it.conta, it.linha);
+    const { error, status } = await sb.from(it.tabela).upsert(linha, { onConflict: it.tabela === 'dias' ? 'user_id,data' : 'user_id' });
+    if (error) {
+      const e = falha(error, status);
+      if (status === 401) sb.auth.refreshSession().catch(() => {});
+      if (e.rede || status === 401 || status >= 500) throw e; // tenta de novo depois
+      // Recusado de vez (dado inválido, sem permissão): tira da fila pra não travar o resto
+      console.warn('Lançamento recusado pelo servidor', it, error);
+      erroSync = 'Um lançamento foi recusado pelo servidor.';
+      await idb.del('fila', it.chave);
+      continue;
+    }
+    // Só tira da fila se não mudou enquanto enviava
+    const atual = await idb.get('fila', it.chave);
+    if (atual && atual.linha.atualizado_em === it.linha.atualizado_em) await idb.del('fila', it.chave);
+  }
+}
+
+async function atualizaDonos() {
+  const { data, error, status } = await sb.from('acesso').select('dono_id').eq('leitor_id', sessao.userId);
+  if (error) throw falha(error, status);
+  const novos = data.map(r => r.dono_id).sort();
+  if (igual(novos, donos)) return;
+  donos = novos;
+  await idb.put('meta', donos, 'donos:' + sessao.userId);
+  const antes = vendo;
+  vendo = await escolheVendo();
+  if (vendo !== antes) await carregaConta();
+  avisa('conta');
+}
+
+async function puxar(conta) {
+  const [c, d] = await Promise.all([
+    sb.from('config').select('*').eq('user_id', conta),
+    sb.from('dias').select('*').eq('user_id', conta)
+  ]);
+  for (const r of [c, d]) if (r.error) throw falha(r.error, r.status);
+  if (conta !== vendo) return; // trocou de conta enquanto baixava
+  const servidor = { config: c.data[0] ? fazConfig(c.data[0]) : null, dias: d.data.map(r => fazDia(r)) };
+  const novo = junta(estado, servidor);
+  if (igual(novo, estado)) return;
+  estado = novo;
+  await gravaConta();
+  avisa('dados');
+}
+
+/* ===== Login ===== */
+function traduz(error) {
+  const m = error?.message || '';
+  if (error?.status === 429 || /rate limit|too many/i.test(m)) return 'Muitos e-mails em pouco tempo. Espera uns minutos e tenta de novo.';
+  if (/expired|invalid|otp/i.test(m)) return 'Código errado ou vencido. Pede um novo link.';
+  if (/email/i.test(m) && /valid/i.test(m)) return 'Esse e-mail não parece certo.';
+  if (/fetch|network|load failed/i.test(m)) return 'Sem internet. Tenta de novo quando tiver sinal.';
+  return 'Não deu certo: ' + m;
+}
+async function entrar(email) {
+  await conectar();
+  if (!sb) throw new Error('Sem internet. Tenta de novo quando tiver sinal.');
+  const { error } = await sb.auth.signInWithOtp({
+    email: email.trim(),
+    options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true }
+  });
+  if (error) throw new Error(traduz(error));
+}
+async function confirmarCodigo(email, codigo) {
+  await conectar();
+  if (!sb) throw new Error('Sem internet. Tenta de novo quando tiver sinal.');
+  const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: String(codigo).replace(/\D/g, ''), type: 'email' });
+  if (error) throw new Error(traduz(error));
+  await aplicaSessao(data.session);
+}
+async function sair() {
+  await contaFila();
+  if (naFila) throw new Error('Ainda tem lançamento sem enviar. Espera sincronizar (precisa de internet) antes de sair.');
+  const eu = sessao?.userId;
+  try { await sb?.auth.signOut({ scope: 'local' }); } catch (e) {}
+  if (eu) for (const id of [eu, ...donos]) await idb.del('contas', id); // não deixa dados no aparelho
+  await aplicaSessao(null);
+}
+async function ver(conta) {
+  if (!sessao || conta === vendo) return;
+  vendo = conta;
+  await idb.put('meta', conta, 'vendo:' + sessao.userId);
+  await carregaConta();
+  avisa('conta');
+  sincronizar();
+}
+
+/* ===== Quando sincronizar ===== */
+function ligaEventos() {
+  if (!configurado) return;
+  window.addEventListener('online', () => { semSinal = false; avisa('status'); sb ? sincronizar() : conectar(); });
+  window.addEventListener('offline', () => { semSinal = true; avisa('status'); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar(); });
+  // Com o app aberto, olha se tem novidade (ex.: o parceiro lançou) a cada minuto
+  setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 60000);
+}
+
+export const dados = {
+  configurado,
+  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, confirmarCodigo, sair, ver,
+  aoMudar: fn => ouvintes.add(fn),
+  get estado() { return estado; },
+  get sessao() { return sessao; },
+  get vendo() { return vendo; },
+  get precisaLogin() { return configurado && !sessao; },
+  get soLeitura() { return !!sessao && vendo !== sessao.userId; },
+  get contas() {
+    if (!sessao) return [];
+    return [{ id: sessao.userId, nome: 'Meus dados' }].concat(
+      donos.map((id, i) => ({ id, nome: donos.length > 1 ? `Parceiro ${i + 1}` : 'Do parceiro' })));
+  },
+  // pendente: tem coisa na fila e está sem sinal → "Sem sinal — vai sincronizar depois"
+  get status() {
+    return { naFila, semSinal, erro: erroSync, pendente: naFila > 0 && (semSinal || !navigator.onLine) };
+  }
+};

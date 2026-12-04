@@ -65,10 +65,17 @@ button{font-family:inherit;cursor:pointer}
 .atalhos button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#111214}
 nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:10px 10px calc(env(safe-area-inset-bottom) + 12px);background:#16171A;border-top:1px solid var(--line)}
 nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;border:0;border-radius:14px;font-size:12px;font-weight:600;background:transparent;color:var(--muted)}
+nav[hidden]{display:none}
 nav button[aria-current=page]{background:var(--accent);color:#111214}
 .atualizar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;justify-content:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;pointer-events:none}
 .atualizar button{pointer-events:auto;width:100%;max-width:456px;min-height:48px;border:0;border-radius:14px;background:var(--accent);color:#111214;font-size:15px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.5)}
 .atualizar[hidden]{display:none}
+.sync{margin:0 20px 6px;padding:10px 14px;border-radius:12px;background:#2B1D16;border:1px solid #5C3A24;color:#FFD2BF;font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}
+.sync[hidden]{display:none}
+.leitura{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px 10px 14px;border-radius:16px;background:#16242E;border-color:#24475C;color:#CBE7F7;font-size:14px}
+.leitura button{flex:none;height:36px;padding:0 12px;border:1px solid #3B6A85;border-radius:10px;background:transparent;color:#CBE7F7;font-size:13px;font-weight:600}
+input:disabled{opacity:.75;color:var(--text);-webkit-text-fill-color:var(--text)}
+input:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparent}
 </style>
 </head>
 <body>
@@ -83,6 +90,7 @@ nav button[aria-current=page]{background:var(--accent);color:#111214}
     </div>
     <div class="brand">Corre Certo</div>
   </header>
+  <div class="sync" id="sync" hidden role="status"></div>
   <main id="main"></main>
   <nav id="nav">
     <button type="button" data-tab="hoje"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Hoje</button>
@@ -92,16 +100,12 @@ nav button[aria-current=page]{background:var(--accent);color:#111214}
   </nav>
 </div>
 
-<script>
+<script src="./config.js"></script>
+<script type="module">
 /* ===== Dados =====
-   Hoje tudo fica no aparelho (localStorage).
-   Pra ter o "espelho" (ele lança, você vê), troque store.load/store.save
-   por chamadas ao Supabase/Firebase mantendo o mesmo formato de S. */
-const KEY = 'corre-certo-v1';
-const store = {
-  load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
-  save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
-};
+   dados.js guarda tudo no aparelho (IndexedDB) e, com o Supabase configurado
+   em config.js, sincroniza com a nuvem. S é o que está na tela agora. */
+import { dados } from './dados.js';
 
 const PADRAO = {
   meta: 3000, folgas: 5, ferias: 0, lembrete: true,
@@ -116,7 +120,14 @@ const PADRAO = {
   ],
   dias: [] // { data:'2026-12-03', ganho, horas, entregas, gas, comida, outros }
 };
-const S = Object.assign(structuredClone(PADRAO), store.load() || {});
+let S;
+function montaS() {
+  const e = dados.estado;
+  S = Object.assign(structuredClone(PADRAO), e.config ? structuredClone(e.config) : {}, { dias: e.dias });
+  delete S.atualizado_em;
+  for (const k of ['meta', 'folgas', 'ferias']) if (S[k] == null) S[k] = PADRAO[k];
+  if (!Array.isArray(S.fixos)) S.fixos = [];
+}
 const GRUPOS = ['Casa', 'Moto', 'Saúde', 'Outros'];
 const CAMPOS = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
 let tab = 'hoje';
@@ -133,7 +144,9 @@ const ontemISO = () => { const d = new Date(); d.setDate(d.getDate() - 1); retur
 // Antes do meio-dia, quem abre o app quase sempre vai lançar o corre de ontem
 const dataPadrao = () => (new Date().getHours() < 12 ? ontemISO() : hojeISO());
 const nomeDia = s => { const d = new Date(s + 'T12:00'); return d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric' }).replace('.', ''); };
-const salvar = () => store.save(S);
+const salvar = () => dados.salvarConfig(S);
+const ro = () => dados.soLeitura;
+const dis = () => (dados.soLeitura ? 'disabled' : '');
 
 function calc() {
   const agora = new Date();
@@ -161,17 +174,18 @@ function calc() {
 
 /* ===== Telas ===== */
 const TITULOS = { hoje: 'Fala, parceiro', mes: 'Seu mês', fixos: 'Gastos fixos', meta: 'Sua meta' };
+const TITULOS_LEITURA = { hoje: 'Corre do parceiro', mes: 'Mês do parceiro', fixos: 'Fixos do parceiro', meta: 'Meta do parceiro' };
 
 function telaHoje() {
   const c = calc();
   const existe = S.dias.some(d => d.data === form.data);
   const hoje = hojeISO(), ontem = ontemISO();
   const qual = form.data === hoje ? 'do dia' : form.data === ontem ? 'de ontem' : 'do dia ' + form.data.slice(8, 10) + '/' + form.data.slice(5, 7);
-  const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}"></label>`;
+  const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}" ${dis()}></label>`;
   return `
   <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-    <span style="font-size:14px;line-height:1.35">Lança o corre ${qual}. A meta por dia agora é <b>${brl(c.porDia)}</b>.</span>
+    <span style="font-size:14px;line-height:1.35">${ro() ? `Corre ${qual}. Pra bater a meta, precisa de <b>${brl(c.porDia)}</b> por dia.` : `Lança o corre ${qual}. A meta por dia agora é <b>${brl(c.porDia)}</b>.`}</span>
   </div>
   <div class="atalhos" role="group" aria-label="Escolher o dia">
     <button type="button" data-act="dia" data-data="${ontem}" aria-pressed="${form.data === ontem}">Ontem</button>
@@ -185,7 +199,7 @@ function telaHoje() {
     ${campo('gas', 'Gasolina', '0.01')}${campo('comida', 'Comida', '0.01')}${campo('outros', 'Outros', '0.01')}
   </div></section>
   <section class="card grid2" style="display:grid" id="hoje-calc"></section>
-  <button type="button" class="btn" data-act="salvar-dia">${existe ? 'Atualizar o dia' : 'Salvar o dia'}</button>
+  ${ro() ? '' : `<button type="button" class="btn" data-act="salvar-dia">${existe ? 'Atualizar o dia' : 'Salvar o dia'}</button>`}
   <div id="hoje-msg"></div>`;
 }
 function atualizaHoje() {
@@ -204,7 +218,7 @@ function telaMes() {
     return `<div class="list-row">
       <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">${nomeDia(d.data)}</span><span class="lbl">${n(d.horas)}h · ${n(d.entregas)} entregas</span></div>
       <div style="display:flex;align-items:center;gap:8px"><span class="big" style="font-size:17px;color:${s < 0 ? 'var(--bad)' : 'var(--good)'}">${s >= 0 ? '+ ' : ''}${sinal(s)}</span>
-      <button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="Editar ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>
+      <button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="${ro() ? 'Ver' : 'Editar'} ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>
     </div>`;
   }).join('') : `<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado ainda. Começa pela aba Hoje.</p>`;
   const mesNome = new Date().toLocaleDateString('pt-BR', { month: 'long' });
@@ -227,14 +241,14 @@ function telaFixos() {
   const grupos = GRUPOS.map(g => {
     const itens = S.fixos.filter(f => f.grupo === g).map(f => `
       <div style="display:flex;gap:8px;align-items:center">
-        <input type="text" aria-label="Nome do gasto" placeholder="Nome do gasto" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:15px">
-        <input type="number" inputmode="decimal" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="width:96px;height:44px;font-size:15px;text-align:right">
-        <button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+        <input type="text" aria-label="Nome do gasto" placeholder="Nome do gasto" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" ${dis()} style="flex:1;min-width:0;height:44px;font-size:15px">
+        <input type="number" inputmode="decimal" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" ${dis()} style="width:96px;height:44px;font-size:15px;text-align:right">
+        ${ro() ? '' : `<button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`}
       </div>`).join('');
     return `<section class="card" style="gap:10px">
       <div class="row" style="align-items:baseline"><h2>${g}</h2><span style="font-weight:700" data-gt="${g}"></span></div>
       ${itens}
-      <button type="button" class="btn-ghost" data-act="add" data-grupo="${g}">+ Adicionar em ${g}</button>
+      ${ro() ? '' : `<button type="button" class="btn-ghost" data-act="add" data-grupo="${g}">+ Adicionar em ${g}</button>`}
     </section>`;
   }).join('');
   return `<section class="card" style="gap:6px;padding:18px" id="fix-head"></section>${grupos}`;
@@ -254,19 +268,20 @@ function atualizaFixos() {
 function telaMeta() {
   return `
   <section class="card">
-    <h2>Você decide o mês</h2>
+    <h2>${ro() ? 'A meta do parceiro' : 'Você decide o mês'}</h2>
     <label style="font-size:13px">Quanto quero tirar no mês (R$, já sem gasolina e comida)
-      <input type="number" inputmode="decimal" step="50" data-cfg="meta" value="${esc(S.meta)}" style="height:52px;font-size:22px;font-weight:700"></label>
+      <input type="number" inputmode="decimal" step="50" data-cfg="meta" value="${esc(S.meta)}" ${dis()} style="height:52px;font-size:22px;font-weight:700"></label>
     <div class="grid2">
-      <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}"></label>
-      <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}"></label>
+      <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}" ${dis()}></label>
+      <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}" ${dis()}></label>
     </div>
   </section>
   <div id="meta-calc" style="display:flex;flex-direction:column;gap:14px"></div>
-  <button type="button" class="toggle" data-act="lembrete" aria-pressed="${S.lembrete}">
+  <button type="button" class="toggle" data-act="lembrete" aria-pressed="${!!S.lembrete}" ${dis()}>
     <span>Lembrete diário às 10h</span>
     <span class="pill" style="background:${S.lembrete ? 'var(--accent)' : 'var(--line)'};color:${S.lembrete ? '#111214' : 'var(--muted)'}">${S.lembrete ? 'Ligado' : 'Desligado'}</span>
   </button>
+  ${cardConta()}
   ${cardInstalar()}`;
 }
 function atualizaMeta() {
@@ -274,7 +289,7 @@ function atualizaMeta() {
   const horasDia = c.media ? (c.ritmo / c.media).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : null;
   document.getElementById('meta-calc').innerHTML = `
   <section class="card warm" style="gap:8px;padding:18px">
-    <span style="font-size:13px">Então você precisa fazer</span>
+    <span style="font-size:13px">${ro() ? 'Então precisa fazer' : 'Então você precisa fazer'}</span>
     <span class="big" style="font-size:40px;color:var(--accent)">${brl(c.ritmo)} <span style="font-size:18px">por dia</span></span>
     <span style="font-size:14px;line-height:1.45">São <b>${c.diasTrab} dias de trabalho</b> no mês.${horasDia ? ` Na sua média de ${brl(c.media)}/h, dá umas <b>${horasDia} horas por dia</b>.` : ''}</span>
   </section>
@@ -284,6 +299,52 @@ function atualizaMeta() {
     <div class="row" style="font-size:15px;padding-top:10px;border-top:1px solid var(--line2)"><b>Fica livre pra você</b><b style="color:${c.livre < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(c.livre)}</b></div>
     ${c.livre < 0 ? `<span style="font-size:13px;line-height:1.4;color:var(--bad)">Essa meta não cobre nem os fixos. Sobe pelo menos pra ${brl(c.fixosTotal)}.</span>` : ''}
   </section>`;
+}
+
+/* ===== Conta e login ===== */
+let login = { email: '', etapa: 'email', msg: '', ocupado: false };
+function telaLogin() {
+  const oc = login.ocupado ? 'disabled' : '';
+  return `
+  <section class="card" style="gap:14px;padding:20px">
+    <h2>Entra pra sincronizar</h2>
+    <span style="font-size:14px;line-height:1.45;color:#D6D6DA">Seus lançamentos ficam salvos na nuvem e aparecem pra quem você liberar. Sem senha: chega um link no seu e-mail.</span>
+    <label>E-mail<input type="email" id="login-email" autocomplete="email" inputmode="email" placeholder="voce@exemplo.com" value="${esc(login.email)}"></label>
+    <button type="button" class="btn" data-act="enviar-link" ${oc}>${login.etapa === 'codigo' ? 'Mandar de novo' : 'Me manda o link'}</button>
+    ${login.etapa === 'codigo' ? `
+    <div class="ok" style="text-align:left;line-height:1.45">Mandei um e-mail pra <b>${esc(login.email)}</b>. Toca no link, ou digita aqui o código que veio junto.</div>
+    <label>Código do e-mail<input type="text" id="login-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456"></label>
+    <button type="button" class="btn" data-act="confirmar-codigo" ${oc}>Entrar com o código</button>
+    <span class="lbl" style="font-size:13px;line-height:1.45">No iPhone, com o app na tela de início, use o código: o link abre no Safari, que fica separado do app.</span>` : ''}
+    ${login.msg ? `<span style="color:var(--bad);font-size:14px;line-height:1.4">${esc(login.msg)}</span>` : ''}
+  </section>`;
+}
+function cardConta() {
+  if (!dados.configurado || !dados.sessao) return '';
+  const contas = dados.contas;
+  return `
+  <section class="card" style="gap:10px">
+    <h2>Conta</h2>
+    <span style="font-size:14px;color:#D6D6DA;word-break:break-all">${esc(dados.sessao.email)}</span>
+    ${contas.length > 1 ? `
+    <span class="lbl" style="font-size:13px">Ver os dados de</span>
+    <div class="atalhos" role="group" aria-label="Ver os dados de">
+      ${contas.map(c => `<button type="button" data-act="ver" data-conta="${c.id}" aria-pressed="${c.id === dados.vendo}">${esc(c.nome)}</button>`).join('')}
+    </div>` : ''}
+    <button type="button" class="btn-ghost" data-act="sair" style="color:var(--muted)">Sair da conta</button>
+  </section>`;
+}
+function faixaLeitura() {
+  if (!ro()) return '';
+  return `<div class="card leitura"><span>👀 Vendo o corre do parceiro. Só leitura.</span>
+    <button type="button" data-act="ver" data-conta="${dados.sessao.userId}">Ver os meus</button></div>`;
+}
+function mostraSync() {
+  const el = document.getElementById('sync');
+  const st = dados.status;
+  const txt = st.pendente ? 'Sem sinal — vai sincronizar depois' : st.erro;
+  el.hidden = !txt || dados.precisaLogin;
+  el.textContent = txt || '';
 }
 
 /* ===== Instalar (PWA) ===== */
@@ -325,16 +386,24 @@ function carregaForm(data, auto = false) {
 }
 function render() {
   const main = document.getElementById('main');
-  document.getElementById('titulo').textContent = TITULOS[tab];
   document.getElementById('hoje-data').textContent =
     new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase());
+  mostraSync();
+  document.getElementById('nav').hidden = dados.precisaLogin;
+  if (dados.precisaLogin) {
+    document.getElementById('titulo').textContent = 'Entrar';
+    main.innerHTML = telaLogin();
+    return;
+  }
+  document.getElementById('titulo').textContent = (ro() ? TITULOS_LEITURA : TITULOS)[tab];
   document.querySelectorAll('#nav button').forEach(b => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  if (tab === 'hoje') { main.innerHTML = telaHoje(); atualizaHoje(); }
-  if (tab === 'mes') main.innerHTML = telaMes();
-  if (tab === 'fixos') { main.innerHTML = telaFixos(); atualizaFixos(); }
-  if (tab === 'meta') { main.innerHTML = telaMeta(); atualizaMeta(); }
+  const topo = faixaLeitura();
+  if (tab === 'hoje') { main.innerHTML = topo + telaHoje(); atualizaHoje(); }
+  if (tab === 'mes') main.innerHTML = topo + telaMes();
+  if (tab === 'fixos') { main.innerHTML = topo + telaFixos(); atualizaFixos(); }
+  if (tab === 'meta') { main.innerHTML = topo + telaMeta(); atualizaMeta(); }
 }
 
 document.getElementById('nav').addEventListener('click', e => {
@@ -348,6 +417,8 @@ document.getElementById('nav').addEventListener('click', e => {
 const main = document.getElementById('main');
 main.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'login-email') { login.email = t.value; return; }
+  if (ro()) return;
   if (t.dataset.f) { form[t.dataset.f] = t.value; mexeu = true; atualizaHoje(); }
   if (t.dataset.fix) {
     const f = S.fixos.find(x => String(x.id) === t.dataset.fix);
@@ -358,21 +429,46 @@ main.addEventListener('input', e => {
 main.addEventListener('change', e => {
   if (e.target.id === 'f-data' && e.target.value) { carregaForm(e.target.value); render(); }
 });
-main.addEventListener('click', e => {
+main.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]');
-  if (!b) return;
+  if (!b || b.disabled) return;
   const act = b.dataset.act;
   if (act === 'salvar-dia') {
     const reg = { data: form.data };
     CAMPOS.forEach(k => reg[k] = form[k]);
-    S.dias = S.dias.filter(d => d.data !== form.data).concat(reg);
-    salvar();
-    mexeu = false;
+    b.disabled = true; b.textContent = 'Salvando…';
+    await dados.salvarDia(reg);
+    // Tenta mandar na hora (até 3s) pra mensagem dizer a verdade: foi pra nuvem ou ficou na fila
+    if (dados.sessao) await Promise.race([dados.sincronizar(), new Promise(r => setTimeout(r, 3000))]);
+    montaS();
+    carregaForm(form.data);
     render();
-    document.getElementById('hoje-msg').innerHTML = '<div class="ok">Dia salvo. Confere na aba Mês.</div>';
+    document.getElementById('hoje-msg').innerHTML = dados.status.pendente
+      ? '<div class="ok">Salvo no aparelho. Sem sinal — vai sincronizar depois.</div>'
+      : '<div class="ok">Dia salvo. Confere na aba Mês.</div>';
+  }
+  if (act === 'enviar-link' || act === 'confirmar-codigo') {
+    const codigo = document.getElementById('login-codigo')?.value || '';
+    login.email = document.getElementById('login-email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(login.email)) { login.msg = 'Coloca um e-mail válido.'; render(); return; }
+    if (act === 'confirmar-codigo' && codigo.replace(/\D/g, '').length < 6) { login.msg = 'Digita o código que veio no e-mail.'; render(); return; }
+    login.ocupado = true; login.msg = ''; render();
+    try {
+      if (act === 'enviar-link') { await dados.entrar(login.email); login.etapa = 'codigo'; }
+      else await dados.confirmarCodigo(login.email, codigo);
+    } catch (err) { login.msg = err.message; }
+    login.ocupado = false;
+    render();
+  }
+  if (act === 'ver') { await dados.ver(b.dataset.conta); document.getElementById('main').scrollTop = 0; }
+  if (act === 'sair') {
+    if (!confirm('Sair da conta neste aparelho?')) return;
+    try { await dados.sair(); login = { email: '', etapa: 'email', msg: '', ocupado: false }; }
+    catch (err) { alert(err.message); }
   }
   if (act === 'dia') { carregaForm(b.dataset.data); render(); }
   if (act === 'editar') { carregaForm(b.dataset.data); tab = 'hoje'; render(); }
+  if (ro() && ['add', 'rm', 'lembrete', 'salvar-dia'].includes(act)) return;
   if (act === 'add') { S.fixos.push({ id: Date.now(), grupo: b.dataset.grupo, nome: '', valor: '' }); salvar(); render(); }
   if (act === 'rm') { S.fixos = S.fixos.filter(f => String(f.id) !== b.dataset.id); salvar(); render(); }
   if (act === 'lembrete') { S.lembrete = !S.lembrete; salvar(); render(); }
@@ -385,16 +481,30 @@ main.addEventListener('click', e => {
 /* ===== Início ===== */
 const tabUrl = new URLSearchParams(location.search).get('tab');
 if (TITULOS[tabUrl]) tab = tabUrl;
+await dados.abrir();  // lê a cópia do aparelho (rápido, funciona offline)
+montaS();
 carregaForm(dataPadrao(), true);
+// Chegou coisa nova (servidor, troca de conta, login) ou mudou o status da sincronização
+dados.aoMudar(tipo => {
+  mostraSync();
+  if (tipo === 'status') return;
+  montaS();
+  if (tipo === 'conta') { carregaForm(dataAuto ? dataPadrao() : form.data, dataAuto); render(); return; }
+  if (!mexeu) carregaForm(form.data, dataAuto);
+  // Não redesenha no meio da digitação (perderia o foco)
+  const foco = document.activeElement;
+  if (!(foco && foco.tagName === 'INPUT' && main.contains(foco))) render();
+});
 // App instalado fica aberto em segundo plano: ao voltar pra ele noutro horário,
 // refaz a regra do meio-dia (se a pessoa ainda não escolheu a data nem digitou nada)
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible' || dados.precisaLogin) return;
   if (dataAuto && !mexeu && form.data !== dataPadrao()) { carregaForm(dataPadrao(), true); if (tab === 'hoje') render(); }
   // Virou o dia: atualiza "Ontem", "Hoje" e o aviso, sem perder o que já foi digitado
-  else if (tab === 'hoje' && document.getElementById('f-data').max !== hojeISO()) render();
+  else if (tab === 'hoje' && document.getElementById('f-data')?.max !== hojeISO()) render();
 });
 render();
+dados.conectar(); // carrega o Supabase por trás e sincroniza
 
 /* ===== PWA ===== */
 if ('serviceWorker' in navigator) {
@@ -418,7 +528,8 @@ if ('serviceWorker' in navigator) {
     location.reload();
   });
 
-  window.addEventListener('load', () => {
+  // (sem esperar o "load": o módulo pode rodar depois dele)
+  {
     navigator.serviceWorker.register('./sw.js').then(reg => {
       // Já tinha uma versão nova baixada esperando
       if (reg.waiting && navigator.serviceWorker.controller) avisa(reg.waiting);
@@ -434,7 +545,7 @@ if ('serviceWorker' in navigator) {
         if (document.visibilityState === 'visible') reg.update().catch(() => {});
       });
     }).catch(() => {});
-  });
+  }
 }
 // Pede pro navegador não apagar os dados salvos no aparelho
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

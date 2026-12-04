@@ -1,13 +1,17 @@
 /* Corre Certo — service worker
    A CADA ATUALIZAÇÃO do app, mude a VERSAO (v2 → v3 → ...).
    Sem isso o celular continua usando os arquivos antigos guardados. */
-const VERSAO = 'v4';
+const VERSAO = 'v5';
 const CACHE = 'corre-certo-' + VERSAO;
+// Biblioteca do Supabase (versão fixa no dados.js): guardada na primeira vez que carrega
+const CDN = 'corre-certo-cdn';
 
 // Caminhos relativos ao sw.js, então funciona em usuario.github.io/corre-certo/
 const ARQUIVOS = [
   './',
   './index.html',
+  './config.js',
+  './dados.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -31,11 +35,11 @@ self.addEventListener('install', e => {
   );
 });
 
-// Ativa: apaga os caches de versões antigas (inclusive o das fontes do Google, que não é mais usado)
+// Ativa: apaga os caches de versões antigas
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k.startsWith('corre-certo-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(ks => Promise.all(ks.filter(k => k.startsWith('corre-certo-') && k !== CACHE && k !== CDN).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -50,6 +54,19 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
+  // Supabase-js do jsdelivr: cache primeiro (a URL tem versão fixa, nunca muda)
+  if (url.hostname === 'cdn.jsdelivr.net') {
+    e.respondWith(caches.open(CDN).then(async c => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const r = await fetch(req);
+      if (r.ok) c.put(req, r.clone());
+      return r;
+    }));
+    return;
+  }
+
+  // Resto de fora (API do Supabase etc.): direto pra rede, sem cache
   if (url.origin !== location.origin) return;
 
   // Arquivos do app: cache primeiro
