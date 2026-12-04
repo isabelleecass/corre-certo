@@ -516,8 +516,13 @@ function avisoContas() {
 }
 
 /* ===== Boas-vindas (configuração inicial) ===== */
+// [nome, grupo, dia do vencimento (null = sem vencimento)]
 const RAPIDAS = [['Aluguel', 'Casa'], ['Luz', 'Casa'], ['Água', 'Casa'], ['Internet', 'Outros'], ['Celular', 'Outros'],
-  ['Parcela da moto', 'Moto'], ['Estacionamento', 'Moto'], ['Convênio', 'Saúde'], ['Caixinha da moto', 'Moto']];
+  ['Parcela da moto', 'Moto'], ['Estacionamento', 'Moto'], ['Convênio', 'Saúde'], ['Caixinha da moto', 'Moto'],
+  ['Reserva de emergência', 'Outros', null], ['DAS do MEI', 'Outros', 20]];
+// Sugestões que também aparecem nos Ajustes (só as que ainda não estão na lista)
+const SUGESTOES_AJUSTES = ['Reserva de emergência', 'DAS do MEI'];
+const botaoRapida = ([nm, g, dia], act, extra = '') => `<button type="button" data-act="${act}" data-nome="${nm}" data-grupo="${g}" data-dia="${dia ?? ''}"${extra}>${nm}</button>`;
 const PASSOS = 5;
 let bv = { refazer: false, passo: 1, chave: null };
 let bvNaTela = false, esperandoBV = false;
@@ -590,7 +595,7 @@ function telaBV() {
       <p class="bv-p">O que sai todo mês, trabalhando ou não? Toca pra adicionar.</p>
     </section>
     <div class="bv-chips" role="group" aria-label="Adicionar conta">
-      ${RAPIDAS.map(([nm, g]) => `<button type="button" data-act="bv-add" data-nome="${nm}" data-grupo="${g}" aria-pressed="${S.fixos.some(f => f.nome === nm)}">${nm}</button>`).join('')}
+      ${RAPIDAS.map(r => botaoRapida(r, 'bv-add', ` aria-pressed="${S.fixos.some(f => f.nome === r[0])}"`)).join('')}
       <button type="button" data-act="bv-add" data-nome="" data-grupo="Outros">+ Outra conta</button>
     </div>
     ${S.fixos.length ? `<section class="card" style="gap:6px">
@@ -782,7 +787,12 @@ function telaFixos() {
       <button type="button" class="btn-ghost" data-act="add" data-grupo="${g}" style="margin-top:6px">+ Adicionar em ${g}</button>
     </section>`;
   }).join('');
-  return `<section class="card" style="gap:6px;padding:18px" id="fix-head"></section>${grupos}`;
+  const sug = RAPIDAS.filter(r => SUGESTOES_AJUSTES.includes(r[0]) && !S.fixos.some(f => f.nome === r[0]));
+  return `<section class="card" style="gap:6px;padding:18px" id="fix-head"></section>
+  ${sug.length ? `<section class="card" style="gap:10px">
+    <span class="lbl" style="font-size:13px">Sugestões: toque pra adicionar</span>
+    <div class="bv-chips" role="group" aria-label="Sugestões de contas">${sug.map(r => botaoRapida(r, 'sug-add')).join('')}</div>
+  </section>` : ''}${grupos}`;
 }
 function atualizaFixos() {
   const c = calc();
@@ -1298,17 +1308,26 @@ main.addEventListener('click', async e => {
   if (act === 'push-off') return desativarPush();
   if (act === 'ajustes') { ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'ir') { tab = b.dataset.tab; document.getElementById('main').scrollTop = 0; render(); return; }
-  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'bv-fim', 'bv-refazer', 'fech-fim'].includes(act)) return;
+  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'sug-add', 'bv-fim', 'bv-refazer', 'fech-fim'].includes(act)) return;
   // Boas-vindas
   if (act === 'bv-prox') return irPasso(bv.passo + 1);
   if (act === 'bv-voltar') return irPasso(bv.passo - 1);
   if (act === 'bv-sair') { bv.refazer = false; bv.chave = null; ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'bv-refazer') { bv = { refazer: true, passo: 1, chave: chavePasso() }; ajustes = false; document.getElementById('main').scrollTop = 0; render(); return; }
+  if (act === 'sug-add') {
+    if (!S.fixos.some(f => f.nome === b.dataset.nome)) {
+      const id = novoId();
+      S.fixos.push({ id, grupo: b.dataset.grupo, nome: b.dataset.nome, valor: '', dia: diaValido(b.dataset.dia) });
+      salvar(); render(); atualizaFixos();
+      document.querySelector(`[data-fix="${id}"][data-k=valor]`)?.focus();
+    }
+    return;
+  }
   if (act === 'bv-add') {
     const nm = b.dataset.nome;
     const ja = nm && S.fixos.find(f => f.nome === nm);
     if (ja) S.fixos = S.fixos.filter(f => f !== ja); // tocar de novo tira
-    else S.fixos.push({ id: novoId(), grupo: b.dataset.grupo, nome: nm, valor: '', dia: null });
+    else S.fixos.push({ id: novoId(), grupo: b.dataset.grupo, nome: nm, valor: '', dia: diaValido(b.dataset.dia) });
     salvar();
     render();
     if (!ja) { // já deixa no campo certo: valor (ou o nome, se for "Outra conta")
