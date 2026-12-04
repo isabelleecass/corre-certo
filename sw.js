@@ -1,7 +1,7 @@
 /* Corre Certo — service worker
    A CADA ATUALIZAÇÃO do app, mude a VERSAO (v2 → v3 → ...).
    Sem isso o celular continua usando os arquivos antigos guardados. */
-const VERSAO = 'v3';
+const VERSAO = 'v4';
 const CACHE = 'corre-certo-' + VERSAO;
 
 // Caminhos relativos ao sw.js, então funciona em usuario.github.io/corre-certo/

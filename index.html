@@ -60,6 +60,9 @@ button{font-family:inherit;cursor:pointer}
 .ok{background:var(--good-bg);color:var(--good);border-radius:16px;padding:14px;text-align:center;font-weight:600;font-size:15px}
 .toggle{display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:0 16px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font-size:15px;font-weight:600}
 .pill{padding:6px 12px;border-radius:999px;font-size:13px}
+.atalhos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.atalhos button{height:44px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--text);font-size:15px;font-weight:600}
+.atalhos button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#111214}
 nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:10px 10px calc(env(safe-area-inset-bottom) + 12px);background:#16171A;border-top:1px solid var(--line)}
 nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:52px;border:0;border-radius:14px;font-size:12px;font-weight:600;background:transparent;color:var(--muted)}
 nav button[aria-current=page]{background:var(--accent);color:#111214}
@@ -126,6 +129,9 @@ const sinal = v => (v < 0 ? '− ' : '') + brl(Math.abs(v));
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const hojeISO = () => iso(new Date());
+const ontemISO = () => { const d = new Date(); d.setDate(d.getDate() - 1); return iso(d); };
+// Antes do meio-dia, quem abre o app quase sempre vai lançar o corre de ontem
+const dataPadrao = () => (new Date().getHours() < 12 ? ontemISO() : hojeISO());
 const nomeDia = s => { const d = new Date(s + 'T12:00'); return d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric' }).replace('.', ''); };
 const salvar = () => store.save(S);
 
@@ -159,13 +165,19 @@ const TITULOS = { hoje: 'Fala, parceiro', mes: 'Seu mês', fixos: 'Gastos fixos'
 function telaHoje() {
   const c = calc();
   const existe = S.dias.some(d => d.data === form.data);
+  const hoje = hojeISO(), ontem = ontemISO();
+  const qual = form.data === hoje ? 'do dia' : form.data === ontem ? 'de ontem' : 'do dia ' + form.data.slice(8, 10) + '/' + form.data.slice(5, 7);
   const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}"></label>`;
   return `
   <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-    <span style="font-size:14px;line-height:1.35">Lança o corre do dia. A meta por dia agora é <b>${brl(c.porDia)}</b>.</span>
+    <span style="font-size:14px;line-height:1.35">Lança o corre ${qual}. A meta por dia agora é <b>${brl(c.porDia)}</b>.</span>
   </div>
-  <label>Dia<input type="date" id="f-data" value="${form.data}" max="${hojeISO()}"></label>
+  <div class="atalhos" role="group" aria-label="Escolher o dia">
+    <button type="button" data-act="dia" data-data="${ontem}" aria-pressed="${form.data === ontem}">Ontem</button>
+    <button type="button" data-act="dia" data-data="${hoje}" aria-pressed="${form.data === hoje}">Hoje</button>
+  </div>
+  <label>Dia<input type="date" id="f-data" value="${form.data}" max="${hoje}"></label>
   <section class="card"><h2>O que entrou</h2><div class="grid3">
     ${campo('ganho', 'Ganho (R$)', '0.01')}${campo('horas', 'Horas', '0.5')}${campo('entregas', 'Entregas', '1')}
   </div></section>
@@ -301,7 +313,12 @@ window.addEventListener('beforeinstallprompt', e => {
 window.addEventListener('appinstalled', () => { pedidoInstalar = null; if (tab === 'meta') render(); });
 
 /* ===== Navegação e render ===== */
-function carregaForm(data) {
+// dataAuto: a data veio da regra do meio-dia (a pessoa não escolheu)
+// mexeu: a pessoa já digitou algo no formulário
+let dataAuto = false, mexeu = false;
+function carregaForm(data, auto = false) {
+  dataAuto = auto;
+  mexeu = false;
   const r = S.dias.find(d => d.data === data) || {};
   form = { data };
   CAMPOS.forEach(k => form[k] = r[k] ?? '');
@@ -309,6 +326,8 @@ function carregaForm(data) {
 function render() {
   const main = document.getElementById('main');
   document.getElementById('titulo').textContent = TITULOS[tab];
+  document.getElementById('hoje-data').textContent =
+    new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase());
   document.querySelectorAll('#nav button').forEach(b => {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -329,7 +348,7 @@ document.getElementById('nav').addEventListener('click', e => {
 const main = document.getElementById('main');
 main.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.f) { form[t.dataset.f] = t.value; atualizaHoje(); }
+  if (t.dataset.f) { form[t.dataset.f] = t.value; mexeu = true; atualizaHoje(); }
   if (t.dataset.fix) {
     const f = S.fixos.find(x => String(x.id) === t.dataset.fix);
     if (f) { f[t.dataset.k] = t.value; salvar(); atualizaFixos(); }
@@ -348,9 +367,11 @@ main.addEventListener('click', e => {
     CAMPOS.forEach(k => reg[k] = form[k]);
     S.dias = S.dias.filter(d => d.data !== form.data).concat(reg);
     salvar();
+    mexeu = false;
     render();
     document.getElementById('hoje-msg').innerHTML = '<div class="ok">Dia salvo. Confere na aba Mês.</div>';
   }
+  if (act === 'dia') { carregaForm(b.dataset.data); render(); }
   if (act === 'editar') { carregaForm(b.dataset.data); tab = 'hoje'; render(); }
   if (act === 'add') { S.fixos.push({ id: Date.now(), grupo: b.dataset.grupo, nome: '', valor: '' }); salvar(); render(); }
   if (act === 'rm') { S.fixos = S.fixos.filter(f => String(f.id) !== b.dataset.id); salvar(); render(); }
@@ -362,11 +383,17 @@ main.addEventListener('click', e => {
 });
 
 /* ===== Início ===== */
-document.getElementById('hoje-data').textContent =
-  new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^\w/, c => c.toUpperCase());
 const tabUrl = new URLSearchParams(location.search).get('tab');
 if (TITULOS[tabUrl]) tab = tabUrl;
-carregaForm(hojeISO());
+carregaForm(dataPadrao(), true);
+// App instalado fica aberto em segundo plano: ao voltar pra ele noutro horário,
+// refaz a regra do meio-dia (se a pessoa ainda não escolheu a data nem digitou nada)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (dataAuto && !mexeu && form.data !== dataPadrao()) { carregaForm(dataPadrao(), true); if (tab === 'hoje') render(); }
+  // Virou o dia: atualiza "Ontem", "Hoje" e o aviso, sem perder o que já foi digitado
+  else if (tab === 'hoje' && document.getElementById('f-data').max !== hojeISO()) render();
+});
 render();
 
 /* ===== PWA ===== */
