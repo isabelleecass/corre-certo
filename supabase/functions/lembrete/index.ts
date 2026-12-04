@@ -12,7 +12,8 @@
 //   VAPID_PRIVATE_KEY  chave privada VAPID (só aqui, nunca no app)
 //   VAPID_SUBJECT      mailto:seu-email@exemplo.com
 //   LEMBRETE_SECRET    senha que o pg_cron manda no cabeçalho Authorization
-// SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY o Supabase já fornece sozinho.
+// SUPABASE_URL e a chave de serviço o Supabase já fornece sozinho
+// (SUPABASE_SERVICE_ROLE_KEY nos projetos antigos, SUPABASE_SECRET_KEYS nos novos).
 
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import webpush from 'npm:web-push@3.6.7';
@@ -25,7 +26,18 @@ const env = (k: string) => {
 
 webpush.setVapidDetails(env('VAPID_SUBJECT'), env('VAPID_PUBLIC_KEY'), env('VAPID_PRIVATE_KEY'));
 const SEGREDO = env('LEMBRETE_SECRET');
-const sb = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
+// Chave de serviço (passa por cima do RLS, por isso só existe aqui no servidor)
+const chaveServico = (() => {
+  const antiga = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (antiga) return antiga;
+  const novas = Deno.env.get('SUPABASE_SECRET_KEYS'); // ex.: {"default":"sb_secret_..."}
+  if (novas) {
+    try { const o = JSON.parse(novas); const v = o.default ?? Object.values(o)[0]; if (v) return String(v); }
+    catch { return novas; }
+  }
+  throw new Error('Falta a chave de serviço do Supabase (SUPABASE_SERVICE_ROLE_KEY ou SUPABASE_SECRET_KEYS)');
+})();
+const sb = createClient(env('SUPABASE_URL'), chaveServico, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
