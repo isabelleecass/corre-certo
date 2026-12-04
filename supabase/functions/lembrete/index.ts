@@ -1,6 +1,11 @@
 // Corre Certo — Edge Function "lembrete"
-// Manda o push "Bora lançar o corre de ontem?" pra todas as inscrições de push_subs.
-// Quem chama é o pg_cron (supabase/cron-lembrete.sql), todo dia às 13:00 UTC.
+// Quem chama é o pg_cron (supabase/cron-lembrete.sql), com um corpo JSON:
+//   {}                  → 13:00 UTC: "Bora lançar o corre de ontem?" pra todas as inscrições
+//   {"tipo":"contas"}   → 12:00 UTC: pra cada conta não paga do dono das inscrições,
+//                         "Daqui 2 dias vence <conta>: R$ X" (2 dias antes) e
+//                         "Hoje vence <conta>: R$ X. Já pagou?" (no dia).
+//                         Dia 31 em mês curto vence no último dia do mês.
+//   Pra testar, dá pra mandar também "hoje": "2026-12-08".
 //
 // Secrets (Edge Functions → Secrets):
 //   VAPID_PUBLIC_KEY   chave pública VAPID (a mesma do config.js)
@@ -30,34 +35,91 @@ const MENSAGEM = JSON.stringify({
   url: './?tab=hoje'
 });
 
+type Sub = { id: number; user_id: string; subscription: webpush.PushSubscription };
+type Conta = { id: number | string; nome?: string; valor?: number | null; dia?: number | null };
+
+// ---- Datas (no fuso de Brasília) ----
+const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const somaDias = (iso: string, n: number) => {
+  const d = new Date(iso + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const ultimoDia = (ym: string) => { const [a, m] = ym.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).getUTCDate(); };
+// A conta vence nesta data? (dia 31 em mês de 30 dias vence no dia 30; em fevereiro, no 28/29)
+const venceEm = (c: Conta, iso: string) => {
+  const dia = Number(c.dia);
+  if (!Number.isInteger(dia) || dia < 1 || dia > 31) return false;
+  return Math.min(dia, ultimoDia(iso.slice(0, 7))) === Number(iso.slice(8, 10));
+};
+const brl = (v: number) => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+
 const json = (status: number, corpo: unknown) =>
   new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
 
 Deno.serve(async (req) => {
   if (req.headers.get('Authorization') !== `Bearer ${SEGREDO}`) return json(401, { erro: 'não autorizado' });
 
-  const { data: subs, error } = await sb.from('push_subs').select('id, subscription');
+  let corpo: { tipo?: string; hoje?: string } = {};
+  try { corpo = await req.json(); } catch { /* corpo vazio: lembrete de lançar */ }
+  const tipo = corpo.tipo === 'contas' ? 'contas' : 'lancar';
+
+  const { data: subs, error } = await sb.from('push_subs').select('id, user_id, subscription');
   if (error) return json(500, { erro: error.message });
 
+  // Monta a lista de envios: [inscrição, mensagem]
+  const envios: [Sub, string][] = [];
+  if (tipo === 'lancar') {
+    for (const s of (subs ?? []) as Sub[]) envios.push([s, MENSAGEM]);
+  } else {
+    const hoje = /^\d{4}-\d{2}-\d{2}$/.test(corpo.hoje ?? '') ? corpo.hoje! : hojeBR();
+    const daqui2 = somaDias(hoje, 2);
+    const donos = [...new Set(((subs ?? []) as Sub[]).map(s => s.user_id))];
+    const { data: cfgs, error: e2 } = donos.length
+      ? await sb.from('config').select('user_id, fixos, pagos').in('user_id', donos)
+      : { data: [], error: null };
+    if (e2) return json(500, { erro: e2.message });
+    for (const cfg of cfgs ?? []) {
+      const pagos = (cfg.pagos ?? {}) as Record<string, Record<string, string>>;
+      const pago = (c: Conta, iso: string) => !!pagos[iso.slice(0, 7)]?.[String(c.id)];
+      const msgs: string[] = [];
+      for (const c of (cfg.fixos ?? []) as Conta[]) {
+        const nome = c.nome || 'conta', valor = brl(Number(c.valor) || 0);
+        if (venceEm(c, daqui2) && !pago(c, daqui2))
+          msgs.push(JSON.stringify({ title: `Daqui 2 dias vence ${nome}: ${valor}`, body: 'Toca pra ver suas contas.', url: './?tab=contas', tag: `conta-${c.id}` }));
+        if (venceEm(c, hoje) && !pago(c, hoje))
+          msgs.push(JSON.stringify({ title: `Hoje vence ${nome}: ${valor}. Já pagou?`, body: 'Toca pra marcar como paga.', url: './?tab=contas', tag: `conta-${c.id}` }));
+      }
+      // Só pros celulares do dono das contas (quem acompanha não recebe)
+      for (const s of (subs ?? []) as Sub[]) if (s.user_id === cfg.user_id) for (const m of msgs) envios.push([s, m]);
+    }
+  }
+
   let enviados = 0, removidos = 0, falhas = 0;
-  await Promise.all((subs ?? []).map(async (s) => {
+  const mortas = new Set<number>();
+  // Um celular de cada vez por inscrição (várias contas no mesmo dia), inscrições em paralelo
+  const porSub = new Map<number, [Sub, string][]>();
+  for (const e of envios) porSub.set(e[0].id, [...(porSub.get(e[0].id) ?? []), e]);
+  await Promise.all([...porSub.values()].map(async (lista) => { for (const [s, msg] of lista) {
+    if (mortas.has(s.id)) continue;
     try {
       // TTL: se o celular estiver sem sinal, o aviso ainda chega em até 6 horas
-      await webpush.sendNotification(s.subscription, MENSAGEM, { TTL: 6 * 60 * 60, urgency: 'normal' });
+      await webpush.sendNotification(s.subscription, msg, { TTL: 6 * 60 * 60, urgency: 'normal' });
       enviados++;
     } catch (e) {
       const st = (e as { statusCode?: number }).statusCode;
       if (st === 404 || st === 410) {
         // Inscrição morreu (app desinstalado, permissão tirada): limpa
         await sb.from('push_subs').delete().eq('id', s.id);
+        mortas.add(s.id);
         removidos++;
       } else {
         falhas++;
         console.error('Falha ao enviar', s.id, st, (e as Error).message);
       }
     }
-  }));
+  } }));
 
-  console.log({ enviados, removidos, falhas });
-  return json(200, { enviados, removidos, falhas });
+  console.log({ tipo, enviados, removidos, falhas });
+  return json(200, { tipo, enviados, removidos, falhas });
 });

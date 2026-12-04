@@ -1,7 +1,7 @@
 /* Corre Certo — service worker
    A CADA ATUALIZAÇÃO do app, mude a VERSAO (v2 → v3 → ...).
    Sem isso o celular continua usando os arquivos antigos guardados. */
-const VERSAO = 'v8';
+const VERSAO = 'v9';
 const CACHE = 'corre-certo-' + VERSAO;
 // Biblioteca do Supabase (versão fixa no dados.js): guardada na primeira vez que carrega
 const CDN = 'corre-certo-cdn';
@@ -86,7 +86,7 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(d.title || 'Bora lançar o corre de ontem?', {
     body: d.body || 'Toca aqui pra abrir na aba Hoje.',
     icon: './icons/icon-192.png',
-    tag: 'lembrete',        // um lembrete novo substitui o anterior em vez de empilhar
+    tag: d.tag || 'lembrete',        // um lembrete novo substitui o anterior em vez de empilhar
     renotify: true,
     data: { url: d.url || './?tab=hoje' }
   }));
@@ -99,8 +99,8 @@ self.addEventListener('notificationclick', e => {
     const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const app = janelas.find(c => c.url.startsWith(self.registration.scope));
     if (app) {
-      // App já aberto: pede pra ir pra aba Hoje e traz pra frente
-      app.postMessage({ tipo: 'abrir', tab: 'hoje' });
+      // App já aberto: pede pra ir pra aba da notificação (Hoje ou Contas) e traz pra frente
+      app.postMessage({ tipo: 'abrir', tab: new URL(alvo).searchParams.get('tab') || 'hoje' });
       try { await app.focus(); } catch (err) {}
       return;
     }

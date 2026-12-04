@@ -12,7 +12,7 @@ const CFG = window.CORRE_CONFIG || {};
 const configurado = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 const LOCAL = 'local'; // conta usada quando não tem login (ou antes do primeiro login)
 const CAMPOS_DIA = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
-const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos'];
+const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos'];
 
 const agora = () => new Date().toISOString();
 const ms = t => Date.parse(t || 0) || 0;
@@ -65,13 +65,28 @@ function fazConfig(c, ts) {
 }
 // Linhas pro banco
 const linhaDia = (uid, d) => ({ user_id: uid, ...fazDia(d) });
+// Dia do vencimento: 1 a 31, ou null (sem vencimento, ex.: caixinha da moto)
+const diaVenc = d => { const x = parseInt(d, 10); return x >= 1 && x <= 31 ? x : null; };
+// pagos: { '2026-12': { '<id da conta>': '2026-12-08' } }, só com formatos válidos
+const limpaPagos = p => {
+  const out = {};
+  if (!p || typeof p !== 'object') return out;
+  for (const [ym, contas] of Object.entries(p)) {
+    if (!/^\d{4}-\d{2}$/.test(ym) || !contas || typeof contas !== 'object') continue;
+    const m = {};
+    for (const [id, data] of Object.entries(contas)) if (/^\d{4}-\d{2}-\d{2}$/.test(data)) m[String(id)] = data;
+    if (Object.keys(m).length) out[ym] = m;
+  }
+  return out;
+};
 const linhaConfig = (uid, c) => ({
   user_id: uid,
   meta: num(c.meta) ?? 0,
   folgas: inteiro(c.folgas) ?? 0,
   ferias: inteiro(c.ferias) ?? 0,
   lembrete: !!c.lembrete,
-  fixos: (c.fixos || []).map(f => ({ id: f.id, grupo: f.grupo, nome: f.nome ?? '', valor: num(f.valor) })),
+  fixos: (c.fixos || []).map(f => ({ id: f.id, grupo: f.grupo, nome: f.nome ?? '', valor: num(f.valor), dia: diaVenc(f.dia) })),
+  pagos: limpaPagos(c.pagos),
   atualizado_em: c.atualizado_em
 });
 // Junta duas cópias: em cada dia (e na config) fica o atualizado_em mais recente.

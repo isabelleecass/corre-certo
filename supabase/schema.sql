@@ -25,8 +25,11 @@ create table if not exists public.config (
   ferias        integer not null default 0,
   fixos         jsonb not null default '[]'::jsonb,
   lembrete      boolean not null default false,
+  pagos         jsonb not null default '{}'::jsonb,  -- { "2026-12": { "<id da conta>": "2026-12-08" } }
   atualizado_em timestamptz not null default now()
 );
+-- Pra quem já tinha criado a tabela antes das contas com vencimento:
+alter table public.config add column if not exists pagos jsonb not null default '{}'::jsonb;
 
 -- Quem pode ver os dados de quem: o leitor_id vê (só lê) os dados do dono_id
 create table if not exists public.acesso (
