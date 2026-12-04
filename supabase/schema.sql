@@ -28,12 +28,18 @@ create table if not exists public.config (
   pagos         jsonb not null default '{}'::jsonb,  -- { "2026-12": { "<id da conta>": "2026-12-08" } }
   nome          text,                                 -- nome de quem lança (boas-vindas); null = config antiga
   boas_vindas_em timestamptz,                          -- quando terminou a configuração inicial
+  tanque        numeric(10,2),                         -- custos do corre previstos (null = padrão do app)
+  tanques_semana numeric(5,2),
+  margem_comida numeric(10,2),
   atualizado_em timestamptz not null default now()
 );
 -- Pra quem já tinha criado a tabela antes das contas com vencimento:
 alter table public.config add column if not exists pagos jsonb not null default '{}'::jsonb;
 alter table public.config add column if not exists nome text;
 alter table public.config add column if not exists boas_vindas_em timestamptz;
+alter table public.config add column if not exists tanque numeric(10,2);
+alter table public.config add column if not exists tanques_semana numeric(5,2);
+alter table public.config add column if not exists margem_comida numeric(10,2);
 
 -- Quem pode ver os dados de quem: o leitor_id vê (só lê) os dados do dono_id
 create table if not exists public.acesso (

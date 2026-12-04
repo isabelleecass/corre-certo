@@ -161,6 +161,7 @@ const nomeDono = () => String((S && S.nome) || '').trim() || 'parceiro';
 // Quem é novo começa sem contas (cadastra nas boas-vindas)
 const PADRAO = {
   meta: 3000, folgas: 5, ferias: 0, lembrete: false,
+  tanque: 25, tanques_semana: 4.5, margem_comida: 20, // custos do corre previstos
   fixos: [],
   pagos: {}, // { '2026-12': { '<id da conta>': '2026-12-08' } }
   dias: [] // { data:'2026-12-03', ganho, horas, entregas, gas, comida, outros }
@@ -180,7 +181,7 @@ function montaS() {
   const e = dados.estado;
   S = Object.assign(structuredClone(PADRAO), e.config ? structuredClone(e.config) : {}, { dias: e.dias });
   delete S.atualizado_em;
-  for (const k of ['meta', 'folgas', 'ferias']) if (S[k] == null) S[k] = PADRAO[k];
+  for (const k of ['meta', 'folgas', 'ferias', 'tanque', 'tanques_semana', 'margem_comida']) if (S[k] == null) S[k] = PADRAO[k];
   if (!Array.isArray(S.fixos)) S.fixos = [];
   if (!S.pagos || typeof S.pagos !== 'object') S.pagos = {};
   // Contas antigas, de antes do vencimento: as padrão ganham o dia padrão; as outras ficam sem vencimento
@@ -209,22 +210,32 @@ const salvar = () => dados.salvarConfig(S);
 const ro = () => dados.soLeitura;
 const dis = () => (dados.soLeitura ? 'disabled' : '');
 
-function calc() {
+// sem: data a deixar de fora (pra calcular a meta de um dia como se ele ainda não tivesse sido lançado)
+function calc(sem) {
   const agora = new Date();
   const ym = iso(agora).slice(0, 7);
   const diasMes = new Date(agora.getFullYear(), agora.getMonth() + 1, 0).getDate();
-  const doMes = S.dias.filter(d => d.data.startsWith(ym));
+  const doMes = S.dias.filter(d => d.data.startsWith(ym) && d.data !== sem);
   const ganhoMes = doMes.reduce((a, d) => a + n(d.ganho), 0);
   const gastosCorre = doMes.reduce((a, d) => a + n(d.gas) + n(d.comida) + n(d.outros), 0);
   const horasMes = doMes.reduce((a, d) => a + n(d.horas), 0);
   const liquido = ganhoMes - gastosCorre;
   const diasFeitos = doMes.filter(d => n(d.ganho) > 0).length;
   const media = horasMes ? liquido / horasMes : 0;
+  const mediaBruta = horasMes ? ganhoMes / horasMes : 0;
+  const gasGasto = doMes.reduce((a, d) => a + n(d.gas), 0);
+  const comidaGasta = doMes.reduce((a, d) => a + n(d.comida), 0);
   const fixosTotal = S.fixos.reduce((a, f) => a + n(f.valor), 0);
   const meta = n(S.meta);
   const folgasPlanejadas = Math.max(0, Math.round(n(S.folgas))) + Math.max(0, Math.round(n(S.ferias)));
   const diasTrab = Math.max(1, diasMes - folgasPlanejadas);
   const ritmo = meta / diasTrab;
+  // Custos do corre previstos: a meta é o que sobra limpo; o app precisa faturar isso + gasolina + comida
+  const gasolinaMes = n(S.tanque) * n(S.tanques_semana) * (diasMes / 7);
+  const comidaMes = n(S.margem_comida) * diasTrab;
+  const custoPorDia = gasolinaMes / diasTrab + n(S.margem_comida);
+  const metaBruta = meta + gasolinaMes + comidaMes;
+  const ritmoBruto = metaBruta / diasTrab;
   // Calendário: dias com lançamento (ganho > 0) neste mês
   const diaHoje = agora.getDate();
   const trabalhou = new Set(doMes.filter(d => n(d.ganho) > 0).map(d => d.data));
@@ -240,6 +251,8 @@ function calc() {
     diasMes, doMes, liquido, gastosCorre, diasFeitos, media, fixosTotal, meta, diasTrab, ritmo,
     folgasPlanejadas, folgasUsadas, folgasRestantes, diasRestantesCalendario,
     restantes, falta, porDia: falta / restantes, livre: meta - fixosTotal,
+    mediaBruta, gasGasto, comidaGasta, gasolinaMes, comidaMes, custoPorDia, metaBruta, ritmoBruto,
+    faltaLiquido: falta, porDiaBruto: falta / restantes + custoPorDia, hojeLancado: trabalhou.has(iso(agora)),
     pct: meta ? Math.min(100, Math.round(liquido / meta * 100)) : 0
   };
 }
@@ -260,7 +273,7 @@ function telaHoje() {
   return `${avisoContas()}
   <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-    <span style="font-size:14px;line-height:1.35">${ro() ? `Corre ${qual}. Pra bater a meta, precisa de <b>${brl(c.porDia)}</b> por dia.` : `Lança o corre ${qual}. A meta por dia agora é <b>${brl(c.porDia)}</b>.`}</span>
+    <span style="font-size:14px;line-height:1.35" id="hoje-aviso">${avisoFaturar(c)}</span>
   </div>
   <div class="atalhos" role="group" aria-label="Escolher o dia">
     <button type="button" data-act="dia" data-data="${ontem}" aria-pressed="${form.data === ontem}">Ontem</button>
@@ -277,12 +290,37 @@ function telaHoje() {
   ${ro() ? '' : `<button type="button" class="btn" data-act="salvar-dia">${existe ? 'Atualizar o dia' : 'Salvar o dia'}</button>`}
   <div id="hoje-msg"></div>`;
 }
+// O número principal do app: quanto faturar por dia (já contando gasolina e comida)
+function avisoFaturar(c) {
+  const quanto = `<b>${brl(c.porDiaBruto)}</b>`;
+  const batida = c.faltaLiquido > 0 ? '' : 'Meta do mês batida! 🏁 Pra cobrir gasolina e comida, ';
+  if (c.hojeLancado) return `${batida || ''}${batida ? 'fatura' : 'Daqui pra frente precisa faturar'} ${quanto} por dia no app (já contando gasolina e comida).`;
+  return `${batida}${batida ? 'hoje fatura' : 'Hoje precisa faturar'} ${quanto} no app (já contando gasolina e comida).`;
+}
 function atualizaHoje() {
   const ganho = n(form.ganho), horas = n(form.horas);
   const saldo = ganho - n(form.gas) - n(form.comida) - n(form.outros);
+  // Meta do dia: calculada como se esse dia ainda não tivesse sido lançado (só pra dias deste mês)
+  const doMesAtual = form.data && form.data.slice(0, 7) === hojeISO().slice(0, 7);
+  const alvo = doMesAtual ? calc(form.data).porDiaBruto : 0;
+  const quando = form.data === hojeISO() ? 'hoje' : 'nesse dia';
+  const comp = !doMesAtual || !ganho ? '' : ganho >= alvo
+    ? `<div class="ok" style="grid-column:1/-1" role="status">Bateu a meta do dia ✅ <span style="font-weight:400">(${brl(alvo)})</span></div>`
+    : `<div class="aviso-laranja" style="grid-column:1/-1" role="status">Faltaram ${brl(alvo - ganho)} ${quando}. A meta do dia era faturar ${brl(alvo)}.</div>`;
   document.getElementById('hoje-calc').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Sobrou no dia</span><span class="big" style="font-size:26px;color:${saldo < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(saldo)}</span></div>
-    <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Por hora rodada</span><span class="big" style="font-size:26px">${horas ? sinal(saldo / horas) : '—'}</span></div>`;
+    <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Por hora rodada</span><span class="big" style="font-size:26px">${horas ? sinal(saldo / horas) : '—'}</span></div>
+    ${comp}`;
+}
+// Gasolina e comida: gasto de verdade x previsto no mês (laranja se passou)
+function custosCorre(c) {
+  const linha = (rot, gasto, prev) => `<div class="info-row"><span>${rot}</span><span style="text-align:right">gasto <b style="color:${gasto > prev ? 'var(--bad)' : 'var(--text)'}">${brl(gasto)}</b> de ${brl(prev)} previstos</span></div>`;
+  return `<section class="card" style="gap:0">
+    <h2 style="margin-bottom:6px">Custos do corre</h2>
+    ${linha('Gasolina', c.gasGasto, c.gasolinaMes)}
+    ${linha('Comida', c.comidaGasta, c.comidaMes)}
+    ${c.gasGasto > c.gasolinaMes || c.comidaGasta > c.comidaMes ? `<span class="aviso-laranja" style="margin-top:8px">Passou do previsto. O que passar sai do que sobra limpo.</span>` : ''}
+  </section>`;
 }
 
 function telaMes() {
@@ -302,8 +340,9 @@ function telaMes() {
     <span class="lbl" style="font-size:13px">Meta de ${mesNome}</span>
     <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:34px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)}</span></div>
     <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
-    <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> em ${c.restantes} dias de trabalho. Dá <b style="color:var(--accent)">${brl(c.porDia)} por dia</b>.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
+    <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> limpos em ${c.restantes} dias de trabalho. Precisa faturar <b style="color:var(--accent)">${brl(c.porDiaBruto)} por dia</b> (já com gasolina e comida).` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
   </section>`}
+  ${custosCorre(c)}
   <div class="grid3">
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Dias rodados</span><span class="big" style="font-size:20px">${c.diasFeitos}</span></div>
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Média/hora</span><span class="big" style="font-size:20px">${c.media ? brl(c.media) : '—'}</span></div>
@@ -479,15 +518,20 @@ function telaBV() {
   if (p === 3) corpo = `
     <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
       <h1 class="bv-h">Meta do mês</h1>
-      <p class="bv-p">Quanto você quer tirar no mês, já sem gasolina e comida?</p>
+      <p class="bv-p">Quanto você quer tirar limpo no mês? O app soma a gasolina e a comida e te diz quanto precisa faturar.</p>
     </section>
     <section class="card">
-      <label style="font-size:13px">Meta do mês (R$)
+      <label style="font-size:13px">Quanto quero tirar limpo no mês (depois da gasolina e da comida)
         <input type="number" inputmode="decimal" min="0" step="50" data-cfg="meta" value="${esc(S.meta)}" style="height:56px;font-size:24px;font-weight:700"></label>
       <div class="grid2">
         <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}"></label>
         <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}"></label>
       </div>
+      <div class="grid2">
+        <label style="font-size:13px">Valor do tanque (R$)<input type="number" inputmode="decimal" min="0" step="1" data-cfg="tanque" value="${esc(S.tanque)}"></label>
+        <label style="font-size:13px">Quantas vezes enche por semana<input type="number" inputmode="decimal" min="0" step="0.5" data-cfg="tanques_semana" value="${esc(S.tanques_semana)}"></label>
+      </div>
+      <label style="font-size:13px">Margem de comida por dia de trabalho (R$)<input type="number" inputmode="decimal" min="0" step="1" data-cfg="margem_comida" value="${esc(S.margem_comida)}"></label>
       <div id="bv-meta" style="display:flex;flex-direction:column;gap:8px" aria-live="polite"></div>
     </section>`;
   if (p === 4) {
@@ -520,9 +564,11 @@ function telaBV() {
       <div class="info-row"><span><b>Total</b></span><b style="color:var(--bad)">${brl(c.fixosTotal)}</b></div>
     </section>
     <section class="card" style="gap:0">
-      <div class="info-row"><span>Meta do mês</span><b>${brl(c.meta)}</b></div>
-      <div class="info-row"><span>Dias de trabalho</span><b>${c.diasTrab}</b></div>
-      <div class="info-row"><span>Por dia</span><b style="color:var(--accent);font-size:20px">${brl(c.ritmo)}</b></div>
+      <div class="info-row"><span>Quero tirar limpo</span><b>${brl(c.meta)}</b></div>
+      <div class="info-row"><span>+ Gasolina prevista</span><b>${brl(c.gasolinaMes)}</b></div>
+      <div class="info-row"><span>+ Comida prevista</span><b>${brl(c.comidaMes)}</b></div>
+      <div class="info-row"><span><b>= Precisa faturar</b></span><b>${brl(c.metaBruta)}</b></div>
+      <div class="info-row"><span>Por dia de trabalho (${c.diasTrab} dias)</span><b style="color:var(--accent);font-size:20px">${brl(c.ritmoBruto)}</b></div>
     </section>
     ${c.meta < c.fixosTotal ? `<span class="aviso-laranja" style="font-size:14px;line-height:1.4">A meta é menor que as contas do mês: assim não sobra nada pra você.</span>` : ''}`;
   }
@@ -543,7 +589,7 @@ function atualizaBV() {
   if (t) t.textContent = brl(c.fixosTotal);
   const m = document.getElementById('bv-meta');
   if (m) m.innerHTML = `
-    <span style="font-size:15px;line-height:1.45">Isso dá <b style="color:var(--accent)">${brl(c.ritmo)} por dia</b> em ${c.diasTrab} dias de trabalho.</span>
+    <span style="font-size:15px;line-height:1.45">Com ${brl(c.gasolinaMes)} de gasolina e ${brl(c.comidaMes)} de comida, precisa faturar <b>${brl(c.metaBruta)}</b> no mês: <b style="color:var(--accent)">${brl(c.ritmoBruto)} por dia</b> em ${c.diasTrab} dias de trabalho.</span>
     ${c.meta < c.fixosTotal ? `<span class="aviso-laranja" style="font-size:14px;line-height:1.4">Sua meta é menor que o total das contas (${brl(c.fixosTotal)}). Assim não sobra nada pra você.</span>` : ''}`;
   if (bvNaTela && bv.passo === 2) {
     const b = document.querySelector('.bv-nav [data-act=bv-prox]');
@@ -561,12 +607,21 @@ function telaAjustes() {
   return `
   <section class="card">
     <h2>Meta do mês</h2>
-    <label style="font-size:13px">Quanto quero tirar no mês (R$, já sem gasolina e comida)
+    <label style="font-size:13px">Quanto quero tirar limpo no mês (depois da gasolina e da comida)
       <input type="number" inputmode="decimal" min="0" step="50" data-cfg="meta" value="${esc(S.meta)}" style="height:52px;font-size:22px;font-weight:700"></label>
     <div class="grid2">
       <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}"></label>
       <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}"></label>
     </div>
+  </section>
+  <section class="card">
+    <h2>Custos do corre</h2>
+    <span class="lbl" style="font-size:13px">Entram na conta de quanto precisa faturar no app.</span>
+      <div class="grid2">
+        <label style="font-size:13px">Valor do tanque (R$)<input type="number" inputmode="decimal" min="0" step="1" data-cfg="tanque" value="${esc(S.tanque)}"></label>
+        <label style="font-size:13px">Quantas vezes enche por semana<input type="number" inputmode="decimal" min="0" step="0.5" data-cfg="tanques_semana" value="${esc(S.tanques_semana)}"></label>
+      </div>
+      <label style="font-size:13px">Margem de comida por dia de trabalho (R$)<input type="number" inputmode="decimal" min="0" step="1" data-cfg="margem_comida" value="${esc(S.margem_comida)}"></label>
   </section>
   ${telaFixos()}
   ${cardLembrete()}
@@ -619,27 +674,36 @@ function telaMeta() {
   return `
   <section class="card" style="gap:0">
     <div class="row" style="margin-bottom:6px"><h2>${ro() ? `A meta do ${esc(nomeDono())}` : 'Sua meta'}</h2>${ro() ? '' : '<button type="button" class="link" data-act="ajustes">Mudar ⚙️</button>'}</div>
-    <div class="info-row"><span>${ro() ? 'Quer tirar no mês' : 'Quero tirar no mês'}</span><b>${brl(n(S.meta))}</b></div>
+    <div class="info-row"><span>${ro() ? 'Quer tirar limpo no mês' : 'Quero tirar limpo no mês'}</span><b>${brl(n(S.meta))}</b></div>
     <div class="info-row"><span>Folgas no mês</span><b>${Math.max(0, Math.round(n(S.folgas)))}</b></div>
     <div class="info-row"><span>Dias de férias</span><b>${Math.max(0, Math.round(n(S.ferias)))}</b></div>
+    <div class="info-row"><span>Tanque</span><b>${brl(n(S.tanque))} · ${n(S.tanques_semana).toLocaleString('pt-BR')}x por semana</b></div>
+    <div class="info-row"><span>Comida por dia de trabalho</span><b>${brl(n(S.margem_comida))}</b></div>
   </section>
   <div id="meta-calc" style="display:flex;flex-direction:column;gap:14px"></div>`;
 }
 function atualizaMeta() {
   if (!document.getElementById('meta-calc')) return;
   const c = calc();
-  const horasDia = c.media ? (c.ritmo / c.media).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : null;
+  const horasDia = c.mediaBruta ? (c.ritmoBruto / c.mediaBruta).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : null;
+  const lin = (rot, v, est = '') => `<div class="row" style="font-size:15px;${est}"><span>${rot}</span><b>${v}</b></div>`;
   document.getElementById('meta-calc').innerHTML = `
-  <section class="card warm" style="gap:8px;padding:18px">
-    <span style="font-size:13px">${ro() ? 'Então precisa fazer' : 'Então você precisa fazer'}</span>
-    <span class="big" style="font-size:40px;color:var(--accent)">${brl(c.ritmo)} <span style="font-size:18px">por dia</span></span>
-    <span style="font-size:14px;line-height:1.45">São <b>${c.diasTrab} dias de trabalho</b> no mês.${horasDia ? ` Na ${ro() ? '' : 'sua '}média de ${brl(c.media)}/h, dá umas <b>${horasDia} horas por dia</b>.` : ''}</span>
+  <section class="card warm" style="gap:10px;padding:18px">
+    ${lin(ro() ? 'Quer tirar limpo' : 'Quero tirar limpo', brl(c.meta))}
+    ${lin('+ Gasolina prevista', brl(c.gasolinaMes))}
+    ${lin('+ Comida prevista', brl(c.comidaMes))}
+    ${lin('<b>= Precisa faturar</b>', brl(c.metaBruta), 'padding-top:10px;border-top:1px solid var(--warm-line)')}
+    <div style="display:flex;flex-direction:column;gap:4px;padding-top:10px;border-top:1px solid var(--warm-line)">
+      <span style="font-size:13px">Por dia de trabalho</span>
+      <span class="big" style="font-size:40px;color:var(--accent)">${brl(c.ritmoBruto)}</span>
+      <span style="font-size:14px;line-height:1.45">${c.diasTrab} dias de trabalho no mês.${horasDia ? ` ≈ <b>${horasDia} horas por dia</b> na ${ro() ? '' : 'sua '}média de ${brl(c.mediaBruta)}/h.` : ''}</span>
+    </div>
   </section>
   <section class="card" style="gap:10px">
-    <div class="row" style="font-size:14px"><span>Meta do mês</span><b>${brl(c.meta)}</b></div>
-    <div class="row" style="font-size:14px"><span>Gastos fixos</span><b style="color:var(--bad)">− ${brl(c.fixosTotal)}</b></div>
-    <div class="row" style="font-size:15px;padding-top:10px;border-top:1px solid var(--line2)"><b>${ro() ? 'Fica livre' : 'Fica livre pra você'}</b><b style="color:${c.livre < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(c.livre)}</b></div>
-    ${c.livre < 0 ? `<span style="font-size:13px;line-height:1.4;color:var(--bad)">Essa meta não cobre nem os fixos.${ro() ? '' : ` Sobe pelo menos pra ${brl(c.fixosTotal)} nos Ajustes.`}</span>` : ''}
+    <span class="lbl" style="font-size:13px">Depois, do que sobra limpo:</span>
+    <div class="row" style="font-size:14px"><span>Contas do mês</span><b style="color:var(--bad)">− ${brl(c.fixosTotal)}</b></div>
+    <div class="row" style="font-size:15px;padding-top:10px;border-top:1px solid var(--line2)"><b>Sobra livre</b><b style="color:${c.livre < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(c.livre)}</b></div>
+    ${c.livre < 0 ? `<span style="font-size:13px;line-height:1.4;color:var(--bad)">Essa meta não cobre nem as contas.${ro() ? '' : ` Sobe pelo menos pra ${brl(c.fixosTotal)} nos Ajustes.`}</span>` : ''}
   </section>`;
 }
 
@@ -709,7 +773,7 @@ function cardAcompanhar() {
     <div style="display:flex;flex-direction:column;gap:8px">
       <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:30px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)} · ${Math.max(0, c.pct)}%</span></div>
       <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
-      <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b>: dá <b style="color:var(--accent)">${brl(c.porDia)} por dia</b> nos ${c.restantes} dias de trabalho que sobram.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
+      <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> limpos: precisa faturar <b style="color:var(--accent)">${brl(c.porDiaBruto)} por dia</b> (já com gasolina e comida) nos ${c.restantes} dias de trabalho que sobram.` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
     </div>
   </section>`;
 }

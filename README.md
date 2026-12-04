@@ -7,7 +7,7 @@ App (PWA) pra lançar o corre do dia, marcar as contas do mês e acompanhar a me
 - **Mês**: os dias lançados e o progresso.
 - **Contas**: as contas do mês por vencimento, com "Paguei" (e as reservas sem vencimento, com "Separei").
   O mês novo começa sem nada pago. Dia 31 em mês curto vence no último dia do mês.
-- **Meta**: só o resultado (quanto por dia, horas, quanto fica livre).
+- **Meta**: a conta aberta: quanto quer tirar limpo + gasolina e comida previstas = quanto precisa faturar (por dia e em horas), e o que sobra livre depois das contas.
 - **Ajustes** (engrenagem no topo): editar contas (nome, grupo, valor, dia do vencimento), meta, folgas,
   férias, lembrete, conta e instalação.
 Os dados ficam no aparelho (IndexedDB) e, com o Supabase configurado, sincronizam na nuvem:
@@ -49,4 +49,4 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 - **iPhone/Safari:** Compartilhar → Adicionar à Tela de Início.
 
 ## Atualizar
-Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v14` → `v15`…) pra o celular baixar a versão nova.
+Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v15` → `v16`…) pra o celular baixar a versão nova.

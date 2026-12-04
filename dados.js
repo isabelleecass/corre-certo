@@ -12,7 +12,7 @@ const CFG = window.CORRE_CONFIG || {};
 const configurado = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 const LOCAL = 'local'; // conta usada quando não tem login (ou antes do primeiro login)
 const CAMPOS_DIA = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
-const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos', 'nome', 'boas_vindas_em'];
+const CAMPOS_CFG = ['meta', 'folgas', 'ferias', 'lembrete', 'fixos', 'pagos', 'nome', 'boas_vindas_em', 'tanque', 'tanques_semana', 'margem_comida'];
 
 const agora = () => new Date().toISOString();
 const ms = t => Date.parse(t || 0) || 0;
@@ -85,6 +85,10 @@ const linhaConfig = (uid, c) => ({
   folgas: inteiro(c.folgas) ?? 0,
   ferias: inteiro(c.ferias) ?? 0,
   lembrete: !!c.lembrete,
+  // Custos do corre previstos (null = usa o padrão do app)
+  tanque: num(c.tanque),
+  tanques_semana: num(c.tanques_semana),
+  margem_comida: num(c.margem_comida),
   fixos: (c.fixos || []).map(f => ({ id: f.id, grupo: f.grupo, nome: f.nome ?? '', valor: num(f.valor), dia: diaVenc(f.dia) })),
   pagos: limpaPagos(c.pagos),
   // nome: null = config de antes das boas-vindas; '' = passou pelas boas-vindas sem dizer o nome
