@@ -1,9 +1,8 @@
 /* Corre Certo — service worker
    A CADA ATUALIZAÇÃO do app, mude a VERSAO (v2 → v3 → ...).
    Sem isso o celular continua usando os arquivos antigos guardados. */
-const VERSAO = 'v2';
+const VERSAO = 'v3';
 const CACHE = 'corre-certo-' + VERSAO;
-const FONTES = 'corre-certo-fontes';
 
 // Caminhos relativos ao sw.js, então funciona em usuario.github.io/corre-certo/
 const ARQUIVOS = [
@@ -14,7 +13,14 @@ const ARQUIVOS = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
-  './icons/favicon-32.png'
+  './icons/favicon-32.png',
+  './fonts/inter-400.woff2',
+  './fonts/inter-500.woff2',
+  './fonts/inter-600.woff2',
+  './fonts/inter-700.woff2',
+  './fonts/space-grotesk-500.woff2',
+  './fonts/space-grotesk-600.woff2',
+  './fonts/space-grotesk-700.woff2'
 ];
 
 // Instala: baixa tudo de novo da rede (ignora o cache HTTP do GitHub Pages) e guarda.
@@ -25,11 +31,11 @@ self.addEventListener('install', e => {
   );
 });
 
-// Ativa: apaga os caches de versões antigas
+// Ativa: apaga os caches de versões antigas (inclusive o das fontes do Google, que não é mais usado)
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k.startsWith('corre-certo-') && k !== CACHE && k !== FONTES).map(k => caches.delete(k))))
+      .then(ks => Promise.all(ks.filter(k => k.startsWith('corre-certo-') && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -43,16 +49,6 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-
-  // Fontes do Google: usa o que tem guardado e atualiza por trás
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    e.respondWith(caches.open(FONTES).then(async c => {
-      const hit = await c.match(req);
-      const rede = fetch(req).then(r => { if (r.ok || r.type === 'opaque') c.put(req, r.clone()); return r; }).catch(() => hit);
-      return hit || rede;
-    }));
-    return;
-  }
 
   if (url.origin !== location.origin) return;
 
