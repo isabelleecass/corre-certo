@@ -15,7 +15,7 @@
    Deixando tudo vazio, o app funciona só no aparelho, sem login e sem lembrete.
    Depois de mudar este arquivo, suba a VERSAO no sw.js. */
 window.CORRE_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://eiizlkmixofnnmlfsvlk.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_S25M-lbkYoDvcgObNpWFDg_JtTNjuf4',
   VAPID_PUBLIC_KEY: ''
 };
