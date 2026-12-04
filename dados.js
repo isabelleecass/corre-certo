@@ -176,7 +176,7 @@ function conectar() {
     try {
       const { createClient } = await import(SUPABASE_ESM);
       sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'corre-certo-auth' }
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'corre-certo-auth' }
       });
     } catch (e) {
       // Sem internet e sem a biblioteca guardada: segue offline e tenta de novo quando voltar
@@ -351,28 +351,32 @@ async function puxar(conta) {
 }
 
 /* ===== Login ===== */
+// Login com e-mail e senha (sem e-mail de confirmação: "Confirm email" desligado no Supabase)
 function traduz(error) {
-  const m = error?.message || '';
-  if (error?.status === 429 || /rate limit|too many/i.test(m)) return 'Muitos e-mails em pouco tempo. Espera uns minutos e tenta de novo.';
-  if (/expired|invalid|otp/i.test(m)) return 'Código errado ou vencido. Pede um novo link.';
+  const m = error?.message || '', c = error?.code || '';
+  if (c === 'invalid_credentials' || /invalid login credentials/i.test(m)) return 'E-mail ou senha errados. Se ainda não tem conta, toque em "Criar conta".';
+  if (c === 'user_already_exists' || c === 'email_exists' || /already registered|already exists/i.test(m)) return 'Já existe uma conta com esse e-mail. Toque em "Entrar".';
+  if (c === 'weak_password' || /password should be|at least/i.test(m)) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (c === 'email_not_confirmed' || /not confirmed/i.test(m)) return 'Esse e-mail ainda não foi confirmado. Desligue "Confirm email" no Supabase (Authentication → Sign In / Providers → Email).';
+  if (error?.status === 429 || /rate limit|too many/i.test(m)) return 'Muitas tentativas em pouco tempo. Espera uns minutos e tenta de novo.';
   if (/email/i.test(m) && /valid/i.test(m)) return 'Esse e-mail não parece certo.';
   if (/fetch|network|load failed/i.test(m)) return 'Sem internet. Tenta de novo quando tiver sinal.';
   return 'Não deu certo: ' + m;
 }
-async function entrar(email) {
+async function entrar(email, senha) {
   await conectar();
   if (!sb) throw new Error('Sem internet. Tenta de novo quando tiver sinal.');
-  const { error } = await sb.auth.signInWithOtp({
-    email: email.trim(),
-    options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true }
-  });
+  const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password: senha });
   if (error) throw new Error(traduz(error));
+  await aplicaSessao(data.session);
 }
-async function confirmarCodigo(email, codigo) {
+async function criarConta(email, senha) {
   await conectar();
   if (!sb) throw new Error('Sem internet. Tenta de novo quando tiver sinal.');
-  const { data, error } = await sb.auth.verifyOtp({ email: email.trim(), token: String(codigo).replace(/\D/g, ''), type: 'email' });
+  const { data, error } = await sb.auth.signUp({ email: email.trim(), password: senha });
   if (error) throw new Error(traduz(error));
+  // Com "Confirm email" ligado, o Supabase não devolve sessão (e o e-mail padrão nem chega pra todo mundo)
+  if (!data.session) throw new Error('Conta criada, mas o Supabase está pedindo confirmação por e-mail. Desligue "Confirm email" (Authentication → Sign In / Providers → Email) e toque em "Entrar".');
   await aplicaSessao(data.session);
 }
 async function sair() {
@@ -421,7 +425,7 @@ function ligaEventos() {
 
 export const dados = {
   configurado,
-  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, confirmarCodigo, sair, ver, salvarPush, removerPush,
+  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, criarConta, sair, ver, salvarPush, removerPush,
   aoMudar: fn => ouvintes.add(fn),
   get estado() { return estado; },
   get sessao() { return sessao; },

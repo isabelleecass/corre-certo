@@ -644,21 +644,28 @@ function atualizaMeta() {
 }
 
 /* ===== Conta e login ===== */
-let login = { email: '', etapa: 'email', msg: '', ocupado: false };
+let login = { email: '', modo: 'entrar', msg: '', ocupado: false, ver: false };
 function telaLogin() {
   const oc = login.ocupado ? 'disabled' : '';
+  const criar = login.modo === 'criar';
   return `
   <section class="card" style="gap:14px;padding:20px">
     <h2>Entra pra sincronizar</h2>
-    <span style="font-size:14px;line-height:1.45;color:#D6D6DA">Seus lançamentos ficam salvos na nuvem e aparecem pra quem você liberar. Sem senha: chega um link no seu e-mail.</span>
-    <label>E-mail<input type="email" id="login-email" autocomplete="email" inputmode="email" placeholder="voce@exemplo.com" value="${esc(login.email)}"></label>
-    <button type="button" class="btn" data-act="enviar-link" ${oc}>${login.etapa === 'codigo' ? 'Mandar de novo' : 'Me manda o link'}</button>
-    ${login.etapa === 'codigo' ? `
-    <div class="ok" style="text-align:left;line-height:1.45">Mandei um e-mail pra <b>${esc(login.email)}</b>. Toca no link, ou digita aqui o código que veio junto.</div>
-    <label>Código do e-mail<input type="text" id="login-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456"></label>
-    <button type="button" class="btn" data-act="confirmar-codigo" ${oc}>Entrar com o código</button>
-    <span class="lbl" style="font-size:13px;line-height:1.45">No iPhone, com o app na tela de início, use o código: o link abre no Safari, que fica separado do app.</span>` : ''}
+    <span style="font-size:14px;line-height:1.45;color:#D6D6DA">Seus lançamentos ficam salvos na nuvem e aparecem pra quem você liberar.</span>
+    <div class="atalhos" role="group" aria-label="Entrar ou criar conta">
+      <button type="button" data-act="login-modo" data-modo="entrar" aria-pressed="${!criar}">Entrar</button>
+      <button type="button" data-act="login-modo" data-modo="criar" aria-pressed="${criar}">Criar conta</button>
+    </div>
+    <label>E-mail<input type="email" id="login-email" autocomplete="email" inputmode="email" autocapitalize="off" placeholder="voce@exemplo.com" value="${esc(login.email)}"></label>
+    <label>${criar ? 'Crie uma senha (mínimo 6 caracteres)' : 'Senha'}
+      <div style="display:flex;gap:8px">
+        <input type="${login.ver ? 'text' : 'password'}" id="login-senha" autocomplete="${criar ? 'new-password' : 'current-password'}" autocapitalize="off" enterkeyhint="go" style="flex:1;min-width:0">
+        <button type="button" class="icon-btn" data-act="login-ver" aria-label="${login.ver ? 'Esconder senha' : 'Mostrar senha'}" aria-pressed="${login.ver}" style="width:auto;padding:0 12px;height:48px;font-size:14px;font-weight:600;color:var(--text)">${login.ver ? 'Esconder' : 'Mostrar'}</button>
+      </div>
+    </label>
+    <button type="button" class="btn" data-act="login-ir" ${oc}>${login.ocupado ? 'Só um instante…' : criar ? 'Criar conta' : 'Entrar'}</button>
     ${login.msg ? `<span style="color:var(--bad);font-size:14px;line-height:1.4">${esc(login.msg)}</span>` : ''}
+    <span class="lbl" style="font-size:13px;line-height:1.45">${criar ? 'Use um e-mail seu e uma senha que você lembre. Cada pessoa cria a própria conta.' : 'Esqueceu a senha? Quem cuida do app troca pra você no Supabase.'}</span>
   </section>`;
 }
 function cardConta() {
@@ -925,6 +932,7 @@ const main = document.getElementById('main');
 main.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'login-email') { login.email = t.value; return; }
+  if (t.id === 'login-senha') return;
   if (ro()) return;
   if (t.dataset.bv === 'nome') { S.nome = t.value; salvar(); return; }
   // Sem números negativos: tira o sinal de menos
@@ -940,6 +948,12 @@ main.addEventListener('input', e => {
     }
   }
   if (t.dataset.cfg) { S[t.dataset.cfg] = t.value; salvar(); atualizaMeta(); atualizaBV(); }
+});
+main.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.target.id === 'login-senha' || e.target.id === 'login-email')) {
+    e.preventDefault();
+    document.querySelector('[data-act=login-ir]')?.click();
+  }
 });
 main.addEventListener('change', e => {
   if (e.target.id === 'f-data' && e.target.value) { carregaForm(e.target.value); render(); }
@@ -968,23 +982,34 @@ main.addEventListener('click', async e => {
       ? '<div class="ok">Salvo no aparelho. Sem sinal — vai sincronizar depois.</div>'
       : '<div class="ok">Dia salvo. Confere na aba Mês.</div>';
   }
-  if (act === 'enviar-link' || act === 'confirmar-codigo') {
-    const codigo = document.getElementById('login-codigo')?.value || '';
+  if (act === 'login-modo' || act === 'login-ver') {
+    login.email = document.getElementById('login-email').value;
+    const senha = document.getElementById('login-senha').value;
+    if (act === 'login-modo') { login.modo = b.dataset.modo; login.msg = ''; } else login.ver = !login.ver;
+    render();
+    document.getElementById('login-senha').value = senha;
+    return;
+  }
+  if (act === 'login-ir') {
     login.email = document.getElementById('login-email').value.trim();
-    if (!/^\S+@\S+\.\S+$/.test(login.email)) { login.msg = 'Coloca um e-mail válido.'; render(); return; }
-    if (act === 'confirmar-codigo' && codigo.replace(/\D/g, '').length < 6) { login.msg = 'Digita o código que veio no e-mail.'; render(); return; }
+    const senha = document.getElementById('login-senha').value;
+    if (!/^\S+@\S+\.\S+$/.test(login.email)) { login.msg = 'Coloca um e-mail válido.'; render(); document.getElementById('login-senha').value = senha; return; }
+    if (senha.length < 6) { login.msg = 'A senha precisa ter pelo menos 6 caracteres.'; render(); document.getElementById('login-senha').value = senha; return; }
     login.ocupado = true; login.msg = ''; render();
     try {
-      if (act === 'enviar-link') { await dados.entrar(login.email); login.etapa = 'codigo'; }
-      else await dados.confirmarCodigo(login.email, codigo);
+      if (login.modo === 'criar') await dados.criarConta(login.email, senha);
+      else await dados.entrar(login.email, senha);
     } catch (err) { login.msg = err.message; }
     login.ocupado = false;
     render();
+    const campo = document.getElementById('login-senha');
+    if (campo) campo.value = senha;
+    return;
   }
   if (act === 'ver') { ajustes = false; await dados.ver(b.dataset.conta); document.getElementById('main').scrollTop = 0; render(); }
   if (act === 'sair') {
     if (!confirm('Sair da conta neste aparelho?')) return;
-    try { await dados.sair(); login = { email: '', etapa: 'email', msg: '', ocupado: false }; }
+    try { await dados.sair(); login = { email: '', modo: 'entrar', msg: '', ocupado: false, ver: false }; }
     catch (err) { alert(err.message); }
   }
   if (act === 'dia') { carregaForm(b.dataset.data); render(); }
