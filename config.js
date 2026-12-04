@@ -17,5 +17,5 @@
 window.CORRE_CONFIG = {
   SUPABASE_URL: 'https://eiizlkmixofnnmlfsvlk.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_S25M-lbkYoDvcgObNpWFDg_JtTNjuf4',
-  VAPID_PUBLIC_KEY: ''
+  VAPID_PUBLIC_KEY: 'BCJVNjBricHpkATTeprPuDpjGw7RRG7DtI5QfRfE84HeP1dQaAkUEHqq7Fil-Bozp6khHi7foLB9y-SNZCLfsqc'
 };
