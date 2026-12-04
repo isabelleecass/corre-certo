@@ -20,6 +20,19 @@ const num = v => (v === '' || v == null) ? null : (parseFloat(String(v).replace(
 const inteiro = v => { const x = num(v); return x == null ? null : Math.round(x); };
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// Link de "Esqueci a senha" que voltou com erro (vencido ou já usado): guarda a mensagem e limpa o endereço
+let erroLink = '';
+{
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('error_description') || h.get('error_code')) {
+    erroLink = /expired|invalid/i.test(h.get('error_code') + ' ' + h.get('error_description'))
+      ? 'Esse link de trocar a senha venceu ou já foi usado. Pede outro em "Esqueci a senha".'
+      : 'Não deu pra usar o link: ' + (h.get('error_description') || h.get('error_code')).replace(/\+/g, ' ');
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+let recuperando = false; // abriu pelo link do e-mail: mostra a tela "Nova senha"
+
 /* ===== IndexedDB ===== */
 let db;
 function abrirDB() {
@@ -180,7 +193,7 @@ function conectar() {
     try {
       const { createClient } = await import(SUPABASE_ESM);
       sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'corre-certo-auth' }
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'corre-certo-auth' }
       });
     } catch (e) {
       // Sem internet e sem a biblioteca guardada: segue offline e tenta de novo quando voltar
@@ -189,7 +202,9 @@ function conectar() {
       avisa('status');
       return;
     }
-    sb.auth.onAuthStateChange((ev, s) => setTimeout(() => {
+    sb.auth.onAuthStateChange((ev, s) => setTimeout(async () => {
+      // Abriu pelo link de "Esqueci a senha": já entra na conta e pede a senha nova
+      if (ev === 'PASSWORD_RECOVERY' && s) { recuperando = true; await aplicaSessao(s); avisa('conta'); return; }
       if (ev === 'SIGNED_OUT') aplicaSessao(null);
       else if (s) aplicaSessao(s);
       // Abriu sem sessão válida: só desloga se tiver internet (offline o token pode só ter vencido)
@@ -383,6 +398,23 @@ async function criarConta(email, senha) {
   if (!data.session) throw new Error('Conta criada, mas o Supabase está pedindo confirmação por e-mail. Desligue "Confirm email" (Authentication → Sign In / Providers → Email) e toque em "Entrar".');
   await aplicaSessao(data.session);
 }
+// Manda o e-mail com o link pra trocar a senha (volta pro app, que mostra a tela "Nova senha")
+async function esqueciSenha(email) {
+  await conectar();
+  if (!sb) throw new Error('Sem internet. Tenta de novo quando tiver sinal.');
+  const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+  if (error) throw new Error(traduz(error));
+}
+async function novaSenha(senha) {
+  await conectar();
+  if (!sb) throw new Error('Sem internet. Tenta de novo quando tiver sinal.');
+  const { error } = await sb.auth.updateUser({ password: senha });
+  if (error) throw new Error(error.code === 'same_password' || /different from the old/i.test(error.message)
+    ? 'A senha nova tem que ser diferente da antiga.' : traduz(error));
+  recuperando = false;
+  avisa('conta');
+}
+function cancelaRecuperacao() { recuperando = false; avisa('conta'); }
 async function sair() {
   await contaFila();
   if (naFila) throw new Error('Ainda tem lançamento sem enviar. Espera sincronizar (precisa de internet) antes de sair.');
@@ -429,12 +461,14 @@ function ligaEventos() {
 
 export const dados = {
   configurado,
-  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, criarConta, sair, ver, salvarPush, removerPush,
+  abrir, conectar, sincronizar, salvarDia, salvarConfig, entrar, criarConta, esqueciSenha, novaSenha, cancelaRecuperacao, sair, ver, salvarPush, removerPush,
   aoMudar: fn => ouvintes.add(fn),
   get estado() { return estado; },
   get sessao() { return sessao; },
   get vendo() { return vendo; },
   get precisaLogin() { return configurado && !sessao; },
+  get recuperando() { return recuperando && !!sessao; },
+  get erroLink() { const m = erroLink; erroLink = ''; return m; },
   get soLeitura() { return !!sessao && vendo !== sessao.userId; },
   get contas() {
     if (!sessao) return [];

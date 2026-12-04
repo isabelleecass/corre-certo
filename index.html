@@ -708,10 +708,20 @@ function atualizaMeta() {
 }
 
 /* ===== Conta e login ===== */
-let login = { email: '', modo: 'entrar', msg: '', ocupado: false, ver: false };
+let login = { email: '', modo: 'entrar', msg: '', ok: '', ocupado: false, ver: false };
 function telaLogin() {
   const oc = login.ocupado ? 'disabled' : '';
   const criar = login.modo === 'criar';
+  if (login.modo === 'esqueci') return `
+  <section class="card" style="gap:14px;padding:20px">
+    <h2>Esqueci a senha</h2>
+    <span style="font-size:14px;line-height:1.45;color:#D6D6DA">Coloca o e-mail da conta. Chega um link pra criar uma senha nova. Abre o link neste celular.</span>
+    <label>E-mail<input type="email" id="login-email" autocomplete="email" inputmode="email" autocapitalize="off" enterkeyhint="send" placeholder="voce@exemplo.com" value="${esc(login.email)}"></label>
+    <button type="button" class="btn" data-act="login-link" ${oc}>${login.ocupado ? 'Só um instante…' : 'Mandar o link'}</button>
+    ${login.ok ? `<div class="ok" role="status" style="text-align:left;font-weight:500;line-height:1.45">${esc(login.ok)}</div>` : ''}
+    ${login.msg ? `<span style="color:var(--bad);font-size:14px;line-height:1.4">${esc(login.msg)}</span>` : ''}
+    <button type="button" class="btn-ghost" data-act="login-modo" data-modo="entrar">Voltar pra entrar</button>
+  </section>`;
   return `
   <section class="card" style="gap:14px;padding:20px">
     <h2>Entra pra sincronizar</h2>
@@ -729,7 +739,24 @@ function telaLogin() {
     </label>
     <button type="button" class="btn" data-act="login-ir" ${oc}>${login.ocupado ? 'Só um instante…' : criar ? 'Criar conta' : 'Entrar'}</button>
     ${login.msg ? `<span style="color:var(--bad);font-size:14px;line-height:1.4">${esc(login.msg)}</span>` : ''}
-    <span class="lbl" style="font-size:13px;line-height:1.45">${criar ? 'Use um e-mail seu e uma senha que você lembre. Cada pessoa cria a própria conta.' : 'Esqueceu a senha? Quem cuida do app troca pra você no Supabase.'}</span>
+    ${criar ? '<span class="lbl" style="font-size:13px;line-height:1.45">Use um e-mail seu e uma senha que você lembre. Cada pessoa cria a própria conta.</span>'
+      : '<button type="button" class="link" data-act="login-modo" data-modo="esqueci" style="align-self:center;font-size:15px;padding:8px">Esqueci a senha</button>'}
+  </section>`;
+}
+// Abriu pelo link do e-mail: cria a senha nova
+let nova = { msg: '', ocupado: false, ver: false, feito: false };
+function telaNovaSenha() {
+  const tipo = nova.ver ? 'text' : 'password';
+  return `
+  <section class="card" style="gap:14px;padding:20px">
+    <h2>Nova senha</h2>
+    <span style="font-size:14px;line-height:1.45;color:#D6D6DA">Conta <b>${esc(dados.sessao.email)}</b>. Escolhe uma senha nova (mínimo 6 caracteres).</span>
+    <label>Senha nova<input type="${tipo}" id="nova-1" autocomplete="new-password" autocapitalize="off"></label>
+    <label>Repete a senha nova<input type="${tipo}" id="nova-2" autocomplete="new-password" autocapitalize="off" enterkeyhint="done"></label>
+    <button type="button" class="btn-ghost" data-act="nova-ver" style="align-self:flex-start;padding:6px 0">${nova.ver ? 'Esconder as senhas' : 'Mostrar as senhas'}</button>
+    <button type="button" class="btn" data-act="nova-salvar" ${nova.ocupado ? 'disabled' : ''}>${nova.ocupado ? 'Só um instante…' : 'Salvar a senha nova'}</button>
+    ${nova.msg ? `<span style="color:var(--bad);font-size:14px;line-height:1.4" role="alert">${esc(nova.msg)}</span>` : ''}
+    <button type="button" class="btn-ghost" data-act="nova-cancelar" style="color:var(--muted)">Agora não</button>
   </section>`;
 }
 function cardConta() {
@@ -945,6 +972,15 @@ function render() {
   document.getElementById('btn-ajustes').hidden = dados.precisaLogin || emAjustes || emBV;
   document.getElementById('btn-voltar').hidden = !emAjustes;
   document.getElementById('hoje-data').hidden = emAjustes || emBV;
+  if (dados.recuperando) {
+    nav.hidden = true;
+    document.getElementById('btn-ajustes').hidden = true;
+    document.getElementById('btn-voltar').hidden = true;
+    main.classList.remove('bv');
+    document.getElementById('titulo').textContent = 'Nova senha';
+    main.innerHTML = telaNovaSenha();
+    return;
+  }
   if (dados.precisaLogin) {
     ajustes = false;
     document.getElementById('titulo').textContent = 'Entrar';
@@ -1016,7 +1052,11 @@ main.addEventListener('input', e => {
 main.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.target.id === 'login-senha' || e.target.id === 'login-email')) {
     e.preventDefault();
-    document.querySelector('[data-act=login-ir]')?.click();
+    document.querySelector('[data-act=login-ir], [data-act=login-link]')?.click();
+  }
+  if (e.key === 'Enter' && (e.target.id === 'nova-1' || e.target.id === 'nova-2')) {
+    e.preventDefault();
+    document.querySelector('[data-act=nova-salvar]')?.click();
   }
 });
 main.addEventListener('change', e => {
@@ -1048,10 +1088,42 @@ main.addEventListener('click', async e => {
   }
   if (act === 'login-modo' || act === 'login-ver') {
     login.email = document.getElementById('login-email').value;
-    const senha = document.getElementById('login-senha').value;
-    if (act === 'login-modo') { login.modo = b.dataset.modo; login.msg = ''; } else login.ver = !login.ver;
+    const senha = document.getElementById('login-senha')?.value || '';
+    if (act === 'login-modo') { login.modo = b.dataset.modo; login.msg = ''; login.ok = ''; } else login.ver = !login.ver;
     render();
-    document.getElementById('login-senha').value = senha;
+    const campo = document.getElementById('login-senha');
+    if (campo) campo.value = senha;
+    return;
+  }
+  if (act === 'login-link') {
+    login.email = document.getElementById('login-email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(login.email)) { login.msg = 'Coloca um e-mail válido.'; login.ok = ''; render(); return; }
+    login.ocupado = true; login.msg = ''; login.ok = ''; render();
+    try {
+      await dados.esqueciSenha(login.email);
+      login.ok = `Pronto! Se ${login.email} tiver conta, chega um e-mail com o link em instantes. Olha também no spam.`;
+    } catch (err) { login.msg = err.message; }
+    login.ocupado = false; render();
+    return;
+  }
+  if (act === 'nova-ver') {
+    const a = document.getElementById('nova-1').value, c = document.getElementById('nova-2').value;
+    nova.ver = !nova.ver; render();
+    document.getElementById('nova-1').value = a; document.getElementById('nova-2').value = c;
+    return;
+  }
+  if (act === 'nova-cancelar') { nova = { msg: '', ocupado: false, ver: false }; dados.cancelaRecuperacao(); return; }
+  if (act === 'nova-salvar') {
+    const a = document.getElementById('nova-1').value, c = document.getElementById('nova-2').value;
+    const volta = () => { render(); document.getElementById('nova-1').value = a; document.getElementById('nova-2').value = c; };
+    if (a.length < 6) { nova.msg = 'A senha precisa ter pelo menos 6 caracteres.'; volta(); return; }
+    if (a !== c) { nova.msg = 'As duas senhas não estão iguais.'; volta(); return; }
+    nova.ocupado = true; nova.msg = ''; volta();
+    try {
+      await dados.novaSenha(a); // sai da tela "Nova senha" (dispara o render)
+      nova = { msg: '', ocupado: false, ver: false };
+      setTimeout(() => alert('Senha trocada! Da próxima vez, entra com a senha nova.'), 50);
+    } catch (err) { nova.ocupado = false; nova.msg = err.message; volta(); }
     return;
   }
   if (act === 'login-ir') {
@@ -1073,7 +1145,7 @@ main.addEventListener('click', async e => {
   if (act === 'ver') { ajustes = false; await dados.ver(b.dataset.conta); document.getElementById('main').scrollTop = 0; render(); }
   if (act === 'sair') {
     if (!confirm('Sair da conta neste aparelho?')) return;
-    try { await dados.sair(); login = { email: '', modo: 'entrar', msg: '', ocupado: false, ver: false }; }
+    try { await dados.sair(); login = { email: '', modo: 'entrar', msg: '', ok: '', ocupado: false, ver: false }; }
     catch (err) { alert(err.message); }
   }
   if (act === 'dia') { carregaForm(b.dataset.data); render(); }
@@ -1138,6 +1210,7 @@ let tabUrl = new URLSearchParams(location.search).get('tab');
 if (tabUrl === 'fixos') tabUrl = 'contas';
 if (TITULOS[tabUrl]) tab = tabUrl;
 await dados.abrir();  // lê a cópia do aparelho (rápido, funciona offline)
+{ const m = dados.erroLink; if (m) { login.modo = 'esqueci'; login.msg = m; } }
 montaS();
 carregaForm(dataPadrao(), true);
 // Chegou coisa nova (servidor, troca de conta, login) ou mudou o status da sincronização

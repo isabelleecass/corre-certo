@@ -23,9 +23,13 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 3. **Authentication → URL Configuration**: em *Site URL* e *Redirect URLs* coloque
    `https://<usuario>.github.io/corre-certo/`.
 4. **Authentication → Sign In / Providers → Email**: desligue **Confirm email** e salve.
-   O login é por e-mail e senha, sem mandar e-mail (o e-mail padrão do Supabase só chega
-   pra quem é da equipe do projeto). Esqueceu a senha: rode `supabase/trocar-senha.sql`
-   no SQL Editor (não apague o usuário: isso apaga os dados dele).
+   O login é por e-mail e senha.
+   **Esqueci a senha** (na tela de entrar) manda um e-mail com link de volta pro app, que abre a
+   tela "Nova senha". O e-mail padrão do Supabase só chega pra quem é da equipe do projeto
+   (e no máximo uns 2 por hora); pra chegar pra qualquer pessoa, configure um SMTP próprio
+   (Authentication → Emails → SMTP Settings, ex.: Resend). O link usa o *Redirect URL* do passo 3.
+   Sem SMTP, a saída é rodar `supabase/trocar-senha.sql` no SQL Editor
+   (não apague o usuário: isso apaga os dados dele).
 5. **Project Settings → API**: copie *Project URL* e a chave *anon* pro `config.js`.
    Suba a `VERSAO` no `sw.js` e publique.
 6. Cada pessoa abre o app e toca em **Criar conta** (e-mail e senha).
@@ -49,4 +53,4 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 - **iPhone/Safari:** Compartilhar → Adicionar à Tela de Início.
 
 ## Atualizar
-Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v15` → `v16`…) pra o celular baixar a versão nova.
+Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v16` → `v17`…) pra o celular baixar a versão nova.
