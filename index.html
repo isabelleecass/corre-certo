@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Corre Certo</title>
 <meta name="theme-color" content="#111214">
 <meta name="mobile-web-app-capable" content="yes">
@@ -31,11 +31,16 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#0B0B0C;color:var(--text);font-family:Inter,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+/* Comportar como app nativo: sem pinça, sem zoom de toque duplo, sem "puxar pra atualizar", sem arrastar pro lado */
+html,body{touch-action:pan-x pan-y;overscroll-behavior:none;overscroll-behavior-y:none;-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden}
+button,a,nav,label,[data-act]{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+/* Campo com letra menor que 16px faz o iPhone dar zoom ao tocar */
+input,select,textarea{font-size:16px}
 .app{max-width:480px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
 header{padding:calc(env(safe-area-inset-top) + 20px) 20px 12px;display:flex;justify-content:space-between;align-items:center}
 .date{font-size:13px;color:var(--muted)}
 .title{font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700}
-main{flex:1;overflow-y:auto;padding:4px 20px 24px;display:flex;flex-direction:column;gap:14px}
+main{flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:4px 20px 24px;display:flex;flex-direction:column;gap:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .warm{background:var(--warm-bg);border-color:var(--warm-line);color:var(--warm-text)}
 h2{margin:0;font-family:'Space Grotesk',sans-serif;font-size:18px}
@@ -51,14 +56,14 @@ button{font-family:inherit;cursor:pointer}
 .btn{height:56px;border:0;border-radius:16px;background:var(--accent);color:#111214;font-size:17px;font-weight:700}
 .btn-ghost{height:44px;border:1px dashed var(--line2);border-radius:12px;background:transparent;color:var(--accent);font-size:14px;font-weight:600}
 .icon-btn{width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center}
-.big{font-family:'Space Grotesk',sans-serif;font-weight:700}
+.big{font-family:'Space Grotesk',sans-serif;font-weight:700;overflow-wrap:anywhere}
 .lbl{font-size:12px;color:var(--muted)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .sequencia{align-self:flex-start;display:flex;gap:6px;align-items:center;padding:8px 14px;border-radius:999px;background:#2E1A0E;border:1px solid #7A3A12;color:#FFB45C;font-size:15px}
 .recado{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:16px;background:#14233A;border:1px solid #2B4E80;color:#DCE9FF}
 .recado .txt{flex:1;display:flex;flex-direction:column;gap:4px;font-size:15px;line-height:1.4;word-break:break-word}
 .recado button{flex:none;height:44px;padding:0 18px;border-radius:12px;border:0;background:#DCE9FF;color:#0E1A2C;font-weight:700;font-size:15px}
-.semana{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;gap:10px;font-size:14px;padding:5px 0}
+.semana{display:grid;grid-template-columns:34px minmax(0,1fr) 64px;align-items:center;gap:10px;font-size:14px;padding:5px 0}
 .semana .trilho{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
 .semana .trilho>div{height:100%;background:var(--line2);border-radius:999px}
 .semana.melhor .trilho>div{background:var(--accent)}
@@ -119,7 +124,7 @@ nav.tres{grid-template-columns:repeat(3,minmax(0,1fr))}
 .fix-item:first-of-type{border-top:0}
 .fix-linha{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:8px}
 label.fix-grupo{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;font-size:13px;color:var(--muted)}
-label.fix-grupo select{flex:none;width:auto;min-width:130px;height:40px;font-size:14px}
+label.fix-grupo select{flex:none;width:auto;min-width:130px;height:44px;font-size:16px}
 .acomp{gap:12px;padding:16px;background:#16242E;border-color:#24475C}
 .acomp .topo{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:#CBE7F7;font-weight:600}
 .acomp .topo button{flex:none;height:34px;padding:0 12px;border:1px solid #3B6A85;border-radius:10px;background:transparent;color:#CBE7F7;font-size:13px;font-weight:600}
@@ -354,7 +359,7 @@ function blocoRecado() {
   return `<div style="display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)">
     <label style="font-size:13px">Deixar recado pro ${esc(nomeDono())}
       <div style="display:flex;gap:8px">
-        <input type="text" id="recado-texto" maxlength="140" placeholder="Ex.: Bora, falta pouco! 💪" style="flex:1;min-width:0;height:48px;font-size:15px" enterkeyhint="send">
+        <input type="text" id="recado-texto" maxlength="140" placeholder="Ex.: Bora, falta pouco! 💪" style="flex:1;min-width:0;height:48px;font-size:16px" enterkeyhint="send">
         <button type="button" class="btn" data-act="recado-mandar" style="width:auto;padding:0 16px;height:48px;font-size:15px" ${recado.ocupado ? 'disabled' : ''}>${recado.ocupado ? '…' : 'Mandar'}</button>
       </div>
     </label>
@@ -709,12 +714,12 @@ function bvContaItem(f) {
   return `
     <div class="fix-item">
       <div style="display:flex;gap:8px;align-items:center">
-        <input type="text" aria-label="Nome da conta" placeholder="Nome da conta" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:15px">
+        <input type="text" aria-label="Nome da conta" placeholder="Nome da conta" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:16px">
         <button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="fix-linha">
-        <input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Valor por mês de ${esc(f.nome)}" placeholder="R$ por mês" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="height:44px;font-size:15px;text-align:right">
-        <select aria-label="Dia do vencimento de ${esc(f.nome)}" data-fix="${f.id}" data-k="dia" style="height:44px;font-size:15px">${opcoesDia(f.dia)}</select>
+        <input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Valor por mês de ${esc(f.nome)}" placeholder="R$ por mês" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="height:44px;font-size:16px;text-align:right">
+        <select aria-label="Dia do vencimento de ${esc(f.nome)}" data-fix="${f.id}" data-k="dia" style="height:44px;font-size:16px">${opcoesDia(f.dia)}</select>
       </div>
     </div>`;
 }
@@ -1064,12 +1069,12 @@ function telaFixos() {
     const itens = S.fixos.filter(f => f.grupo === g).map(f => `
       <div class="fix-item">
         <div style="display:flex;gap:8px;align-items:center">
-          <input type="text" aria-label="Nome da conta" placeholder="Nome da conta" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:15px">
+          <input type="text" aria-label="Nome da conta" placeholder="Nome da conta" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" style="flex:1;min-width:0;height:44px;font-size:16px">
           <button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
         <div class="fix-linha">
-          <input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="height:44px;font-size:15px;text-align:right">
-          <select aria-label="Dia do vencimento" data-fix="${f.id}" data-k="dia" style="height:44px;font-size:15px">${opcoesDia(f.dia)}</select>
+          <input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" style="height:44px;font-size:16px;text-align:right">
+          <select aria-label="Dia do vencimento" data-fix="${f.id}" data-k="dia" style="height:44px;font-size:16px">${opcoesDia(f.dia)}</select>
         </div>
         <label class="fix-grupo">Grupo<select data-fix="${f.id}" data-k="grupo">${opcoesGrupo(f.grupo)}</select></label>
       </div>`).join('');
@@ -1728,6 +1733,17 @@ main.addEventListener('click', async e => {
 let tabUrl = new URLSearchParams(location.search).get('tab');
 if (tabUrl === 'fixos') tabUrl = 'contas';
 if (TITULOS[tabUrl]) tab = tabUrl;
+// iPhone: o Safari ignora user-scalable=no. Bloqueia a pinça e o toque duplo (fora dos campos de texto).
+if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+  let ultimoToque = 0;
+  document.addEventListener('touchend', e => {
+    const agora = Date.now();
+    // Botões ficam de fora: já têm touch-action: manipulation, e cancelar o toque perderia o segundo toque rápido
+    if (agora - ultimoToque < 300 && !e.target.closest('input, textarea, select, button, a, label, [data-act]')) e.preventDefault();
+    ultimoToque = agora;
+  }, { passive: false });
+}
 await dados.abrir();  // lê a cópia do aparelho (rápido, funciona offline)
 { const m = dados.erroLink; if (m) { login.modo = 'esqueci'; login.msg = m; } }
 montaS();
