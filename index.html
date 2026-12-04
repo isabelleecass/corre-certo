@@ -54,6 +54,7 @@ button{font-family:inherit;cursor:pointer}
 .big{font-family:'Space Grotesk',sans-serif;font-weight:700}
 .lbl{font-size:12px;color:var(--muted)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sequencia{align-self:flex-start;display:flex;gap:6px;align-items:center;padding:8px 14px;border-radius:999px;background:#2E1A0E;border:1px solid #7A3A12;color:#FFB45C;font-size:15px}
 .semana{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;gap:10px;font-size:14px;padding:5px 0}
 .semana .trilho{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
 .semana .trilho>div{height:100%;background:var(--line2);border-radius:999px}
@@ -280,7 +281,9 @@ function telaHoje() {
   const hoje = hojeISO(), ontem = ontemISO();
   const qual = form.data === hoje ? 'do dia' : form.data === ontem ? 'de ontem' : 'do dia ' + form.data.slice(8, 10) + '/' + form.data.slice(5, 7);
   const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" min="0" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}" ${dis()}></label>`;
+  const seq = sequencia();
   return `${avisoContas()}
+  ${seq >= 2 ? `<div class="sequencia" role="status">🔥 <b>${seq} dias seguidos</b> lançando</div>` : ''}
   <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
     <span style="font-size:14px;line-height:1.35" id="hoje-aviso">${avisoFaturar(c)}</span>
@@ -299,6 +302,31 @@ function telaHoje() {
   <section class="card grid2" style="display:grid" id="hoje-calc"></section>
   ${ro() ? '' : `<button type="button" class="btn" data-act="salvar-dia">${existe ? 'Atualizar o dia' : 'Salvar o dia'}</button>`}
   <div id="hoje-msg"></div>`;
+}
+// Sequência: dias seguidos lançando. Folga conta enquanto estiver dentro das planejadas no mês;
+// um dia sem lançar além disso quebra. Hoje ainda sem lançar não conta nem quebra.
+function sequencia() {
+  const lancado = new Set(S.dias.filter(d => CAMPOS.some(k => d[k] != null && d[k] !== '')).map(d => d.data));
+  if (!lancado.size) return 0;
+  const primeiro = [...lancado].sort()[0];
+  const planejadas = Math.max(0, Math.round(n(S.folgas))) + Math.max(0, Math.round(n(S.ferias)));
+  // Folgas usadas no mês até o dia (inclusive)
+  const folgasAte = data => {
+    let k = 0;
+    for (let d = 1; d <= Number(data.slice(8, 10)); d++) if (!lancado.has(data.slice(0, 8) + String(d).padStart(2, '0'))) k++;
+    return k;
+  };
+  const dia = new Date(); dia.setHours(12, 0, 0, 0);
+  if (!lancado.has(iso(dia))) dia.setDate(dia.getDate() - 1);
+  let seq = 0;
+  for (let i = 0; i < 800; i++) {
+    const d = iso(dia);
+    if (d < primeiro) break;
+    if (lancado.has(d) || folgasAte(d) <= planejadas) seq++;
+    else break;
+    dia.setDate(dia.getDate() - 1);
+  }
+  return seq;
 }
 // O número principal do app: quanto faturar por dia (já contando gasolina e comida)
 function avisoFaturar(c) {
