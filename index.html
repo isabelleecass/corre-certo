@@ -54,6 +54,10 @@ button{font-family:inherit;cursor:pointer}
 .big{font-family:'Space Grotesk',sans-serif;font-weight:700}
 .lbl{font-size:12px;color:var(--muted)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mes-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mes-nav b{font-size:17px;text-transform:capitalize}
+.mes-nav button{width:48px;height:44px;border-radius:14px;border:1px solid var(--line2);background:transparent;color:var(--text);font-size:24px;line-height:1}
+.mes-nav button:disabled{opacity:.3}
 .list-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .bar{height:12px;background:var(--bg);border-radius:999px;overflow:hidden}
 .bar>div{height:12px;background:var(--accent);border-radius:999px;transition:width .3s}
@@ -323,19 +327,99 @@ function custosCorre(c) {
   </section>`;
 }
 
+function linhaDia(d, editar) {
+  const s = n(d.ganho) - n(d.gas) - n(d.comida) - n(d.outros);
+  return `<div class="list-row">
+    <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">${nomeDia(d.data)}</span><span class="lbl">${n(d.horas)}h · ${n(d.entregas)} entregas</span></div>
+    <div style="display:flex;align-items:center;gap:8px"><span class="big" style="font-size:17px;color:${s < 0 ? 'var(--bad)' : 'var(--good)'}">${s >= 0 ? '+ ' : ''}${sinal(s)}</span>
+    ${editar ? `<button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="Editar ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>` : ''}</div>
+  </div>`;
+}
+// Meses: 'AAAA-MM' ± n
+const somaMes = (ym, k) => { const [a, m] = ym.split('-').map(Number); const d = new Date(a, m - 1 + k, 15); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const nomeMesAno = ym => new Date(ym + '-15T12:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+let mesVer = null; // aba Mês: null = mês atual; 'AAAA-MM' = mês anterior (só leitura)
+function setasMes(ym) {
+  const atual = hojeISO().slice(0, 7);
+  const primeiro = S.dias.reduce((a, d) => (d.data.slice(0, 7) < a ? d.data.slice(0, 7) : a), atual);
+  return `<div class="mes-nav">
+    <button type="button" data-act="mes-ant" aria-label="Mês anterior" ${ym <= primeiro ? 'disabled' : ''}>‹</button>
+    <b>${ym === atual ? nomeMes(ym) + ' (agora)' : nomeMesAno(ym)}</b>
+    <button type="button" data-act="mes-prox" aria-label="Próximo mês" ${ym >= atual ? 'disabled' : ''}>›</button>
+  </div>`;
+}
+// Resumo de um mês fechado (ou em andamento). Usa a meta e os custos que estão na config agora.
+function resumoMes(ym) {
+  const [a, m] = ym.split('-').map(Number);
+  const diasMes = new Date(a, m, 0).getDate();
+  const doMes = S.dias.filter(d => d.data.startsWith(ym)).sort((x, y) => y.data.localeCompare(x.data));
+  const soma = k => doMes.reduce((t, d) => t + n(d[k]), 0);
+  const ganho = soma('ganho'), gasGasto = soma('gas'), comidaGasta = soma('comida'), outros = soma('outros'), horas = soma('horas');
+  const liquido = ganho - gasGasto - comidaGasta - outros;
+  const diasFeitos = doMes.filter(d => n(d.ganho) > 0).length;
+  const folgasPlanejadas = Math.max(0, Math.round(n(S.folgas))) + Math.max(0, Math.round(n(S.ferias)));
+  const diasTrab = Math.max(1, diasMes - folgasPlanejadas);
+  const atual = ym === hojeISO().slice(0, 7);
+  const passados = atual ? new Date().getDate() : diasMes;
+  const meta = n(S.meta);
+  const pagos = S.pagos[ym] || {};
+  const contas = S.fixos.filter(f => diaValido(f.dia)).map(f => {
+    const vence = `${ym}-${String(Math.min(diaValido(f.dia), diasMes)).padStart(2, '0')}`;
+    const pagoEm = pagos[String(f.id)] || null;
+    return { f, vence, pagoEm, emDia: !!pagoEm && pagoEm <= vence };
+  });
+  return {
+    ym, doMes, ganho, liquido, diasFeitos, horas, meta, folgasPlanejadas,
+    folgasUsadas: Math.max(0, passados - diasFeitos),
+    pct: meta ? Math.round(liquido / meta * 100) : 0,
+    media: horas ? liquido / horas : 0,
+    gasGasto, comidaGasta,
+    gasolinaMes: n(S.tanque) * n(S.tanques_semana) * (diasMes / 7),
+    comidaMes: n(S.margem_comida) * diasTrab,
+    contas, contasEmDia: contas.filter(x => x.emDia).length
+  };
+}
+function cardResumoMes(r) {
+  const tile = (rot, v, cor = '') => `<div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">${rot}</span><span class="big" style="font-size:20px${cor ? ';color:' + cor : ''}">${v}</span></div>`;
+  const fora = r.contas.filter(x => !x.emDia);
+  return `
+  <section class="card" style="gap:10px;padding:18px">
+    <span class="lbl" style="font-size:13px">Tirou limpo</span>
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:34px">${sinal(r.liquido)}</span><span style="color:var(--muted)">de ${brl(r.meta)} · <b style="color:${r.pct >= 100 ? 'var(--good)' : 'var(--accent)'}">${r.pct}%</b></span></div>
+    <div class="bar"><div style="width:${Math.max(0, Math.min(100, r.pct))}%"></div></div>
+    <span style="font-size:14px">Faturou <b>${brl(r.ganho)}</b> no app.</span>
+  </section>
+  <div class="grid3">
+    ${tile('Dias rodados', r.diasFeitos)}
+    ${tile('Folgas', `${r.folgasUsadas} de ${r.folgasPlanejadas}`, r.folgasUsadas > r.folgasPlanejadas ? 'var(--bad)' : '')}
+    ${tile('Média/hora', r.media ? brl(r.media) : '—')}
+  </div>
+  ${custosCorre(r)}
+  <section class="card" style="gap:0">
+    <div class="row" style="margin-bottom:6px"><h2>Contas pagas em dia</h2><b style="font-size:17px;color:${fora.length ? 'var(--bad)' : 'var(--good)'}">${r.contas.length ? `${r.contasEmDia} de ${r.contas.length}` : '—'}</b></div>
+    ${r.contas.length ? '' : '<span style="font-size:14px;color:#D6D6DA">Nenhuma conta com vencimento.</span>'}
+    ${fora.map(x => `<div class="info-row"><span>${esc(x.f.nome || 'Sem nome')}</span><span style="font-size:14px;color:var(--bad)">${x.pagoEm ? `paga em ${dm(x.pagoEm)} (vencia ${dm(x.vence)})` : 'não marcada como paga'}</span></div>`).join('')}
+  </section>`;
+}
+// Mês anterior, só pra ver
+function telaMesPassado(ym) {
+  const r = resumoMes(ym);
+  return `${setasMes(ym)}
+  ${cardResumoMes(r)}
+  <span class="lbl" style="font-size:12px;line-height:1.4">A % usa a meta e os custos de agora.</span>
+  <section class="card" style="gap:4px"><h2 style="margin-bottom:6px">Dias de ${nomeMes(ym)}</h2>
+    ${r.doMes.length ? r.doMes.map(d => linhaDia(d, false)).join('') : '<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado nesse mês.</p>'}
+  </section>`;
+}
 function telaMes() {
+  const atualYm = hojeISO().slice(0, 7);
+  if (mesVer && mesVer < atualYm) return telaMesPassado(mesVer);
   const c = calc();
   const ult = [...S.dias].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 10);
-  const linhas = ult.length ? ult.map(d => {
-    const s = n(d.ganho) - n(d.gas) - n(d.comida) - n(d.outros);
-    return `<div class="list-row">
-      <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px;font-weight:600">${nomeDia(d.data)}</span><span class="lbl">${n(d.horas)}h · ${n(d.entregas)} entregas</span></div>
-      <div style="display:flex;align-items:center;gap:8px"><span class="big" style="font-size:17px;color:${s < 0 ? 'var(--bad)' : 'var(--good)'}">${s >= 0 ? '+ ' : ''}${sinal(s)}</span>
-      ${ro() ? '' : `<button type="button" class="icon-btn" data-act="editar" data-data="${d.data}" aria-label="Editar ${nomeDia(d.data)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>`}</div>
-    </div>`;
-  }).join('') : `<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado ainda.${ro() ? '' : ' Começa pela aba Hoje.'}</p>`;
+  const linhas = ult.length ? ult.map(d => linhaDia(d, !ro())).join('')
+    : `<p class="lbl" style="margin:0;font-size:14px">Nenhum dia lançado ainda.${ro() ? '' : ' Começa pela aba Hoje.'}</p>`;
   const mesNome = new Date().toLocaleDateString('pt-BR', { month: 'long' });
-  return `${ro() ? '' : `
+  return `${S.dias.some(d => d.data.slice(0, 7) < atualYm) ? setasMes(atualYm) : ''}${ro() ? '' : `
   <section class="card" style="gap:10px;padding:18px">
     <span class="lbl" style="font-size:13px">Meta de ${mesNome}</span>
     <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:34px">${sinal(c.liquido)}</span><span style="color:var(--muted)">de ${brl(c.meta)}</span></div>
@@ -595,6 +679,51 @@ function atualizaBV() {
     const b = document.querySelector('.bv-nav [data-act=bv-prox]');
     if (b) b.textContent = S.fixos.length ? 'Próximo' : 'Pular';
   }
+}
+
+/* ===== Fechamento do mês ===== */
+// Primeira vez que abre num mês novo: "Como foi <mês>" e depois "Bora pro <mês novo>"
+let fech = { passo: 1 }, fechNaTela = false;
+function mesParaFechar() {
+  if (dados.precisaLogin || ro() || !dados.sincronizou) return null;
+  const atual = hojeISO().slice(0, 7);
+  if (S.ultimo_fechamento && S.ultimo_fechamento >= atual) return null;
+  const ant = somaMes(atual, -1);
+  // Sem lançamento no mês passado (conta nova, ou ficou sem usar): não tem o que mostrar
+  return { ym: ant, mostrar: S.dias.some(d => d.data.startsWith(ant)) };
+}
+function telaFechamento(ym) {
+  const novo = hojeISO().slice(0, 7);
+  if (fech.passo === 2) return `
+  <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
+    <h1 class="bv-h">Bora pro ${nomeMes(novo)}!</h1>
+    <p class="bv-p">Confirma ou muda a meta, as folgas e as férias do mês novo.</p>
+  </section>
+  <section class="card">
+    <label style="font-size:13px">Quanto quero tirar limpo no mês (depois da gasolina e da comida)
+      <input type="number" inputmode="decimal" min="0" step="50" data-cfg="meta" value="${esc(S.meta)}" style="height:56px;font-size:24px;font-weight:700"></label>
+    <div class="grid2">
+      <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}"></label>
+      <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}"></label>
+    </div>
+    <div id="fech-meta" aria-live="polite"></div>
+  </section>
+  <div class="bv-nav"><button type="button" class="bv-voltar" data-act="fech-voltar">Voltar</button><button type="button" class="btn" data-act="fech-fim">Bora!</button></div>`;
+  const r = resumoMes(ym);
+  const frase = r.pct >= 100 ? 'Meta batida! 🏁' : r.pct >= 80 ? 'Chegou perto! 💪' : 'Mês puxado. Bora recuperar no próximo.';
+  return `
+  <section style="display:flex;flex-direction:column;gap:10px;padding-top:8px">
+    <h1 class="bv-h">Como foi ${nomeMes(ym)}</h1>
+    <p class="bv-p">${frase}</p>
+  </section>
+  ${cardResumoMes(r)}
+  <div class="bv-nav"><button type="button" class="btn" data-act="fech-prox">Próximo</button></div>`;
+}
+function atualizaFech() {
+  const el = document.getElementById('fech-meta');
+  if (!el) return;
+  const c = calc();
+  el.innerHTML = `<span style="font-size:15px;line-height:1.45">Com ${brl(c.gasolinaMes)} de gasolina e ${brl(c.comidaMes)} de comida, precisa faturar <b>${brl(c.metaBruta)}</b>: <b style="color:var(--accent)">${brl(c.ritmoBruto)} por dia</b> em ${c.diasTrab} dias de trabalho.</span>`;
 }
 
 /* ===== Ajustes ===== */
@@ -967,6 +1096,20 @@ function render() {
   if (st === 'sim' && S.nome == null) S.nome = ''; // marca que já passou pelas boas-vindas (não é config antiga)
   bvNaTela = st === 'sim'; esperandoBV = st === 'esperando';
   main.classList.toggle('bv', emBV);
+  // Mês novo: tela de fechamento (só pra quem lança, depois de sincronizar)
+  let fechar = emBV ? null : mesParaFechar();
+  if (fechar && !fechar.mostrar) fechar = null; // nada lançado no mês passado: não tem o que fechar
+  fechNaTela = !!fechar;
+  if (fechar) {
+    main.classList.add('bv');
+    nav.hidden = true;
+    ['btn-ajustes', 'btn-voltar'].forEach(id => document.getElementById(id).hidden = true);
+    document.getElementById('hoje-data').hidden = true;
+    document.getElementById('titulo').textContent = fech.passo === 2 ? 'Mês novo' : 'Fechamento do mês';
+    main.innerHTML = telaFechamento(fechar.ym);
+    atualizaFech();
+    return;
+  }
   const emAjustes = ajustes && !dados.precisaLogin && !emBV;
   nav.hidden = dados.precisaLogin || emAjustes || emBV;
   document.getElementById('btn-ajustes').hidden = dados.precisaLogin || emAjustes || emBV;
@@ -1024,6 +1167,7 @@ document.getElementById('nav').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
   tab = b.dataset.tab;
+  mesVer = null;
   document.getElementById('main').scrollTop = 0;
   render();
 });
@@ -1047,7 +1191,7 @@ main.addEventListener('input', e => {
       if (k === 'grupo') render(); else { atualizaFixos(); atualizaBV(); }
     }
   }
-  if (t.dataset.cfg) { S[t.dataset.cfg] = t.value; salvar(); atualizaMeta(); atualizaBV(); }
+  if (t.dataset.cfg) { S[t.dataset.cfg] = t.value; salvar(); atualizaMeta(); atualizaBV(); atualizaFech(); }
 });
 main.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.target.id === 'login-senha' || e.target.id === 'login-email')) {
@@ -1154,7 +1298,7 @@ main.addEventListener('click', async e => {
   if (act === 'push-off') return desativarPush();
   if (act === 'ajustes') { ajustes = true; document.getElementById('main').scrollTop = 0; render(); return; }
   if (act === 'ir') { tab = b.dataset.tab; document.getElementById('main').scrollTop = 0; render(); return; }
-  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'bv-fim', 'bv-refazer'].includes(act)) return;
+  if (ro() && ['add', 'rm', 'salvar-dia', 'pagar', 'bv-add', 'bv-fim', 'bv-refazer', 'fech-fim'].includes(act)) return;
   // Boas-vindas
   if (act === 'bv-prox') return irPasso(bv.passo + 1);
   if (act === 'bv-voltar') return irPasso(bv.passo - 1);
@@ -1174,8 +1318,25 @@ main.addEventListener('click', async e => {
     }
     return;
   }
+  if (act === 'fech-prox' || act === 'fech-voltar') { fech.passo = act === 'fech-prox' ? 2 : 1; document.getElementById('main').scrollTop = 0; render(); return; }
+  if (act === 'fech-fim') {
+    S.ultimo_fechamento = hojeISO().slice(0, 7);
+    salvar();
+    fech = { passo: 1 }; tab = 'hoje';
+    document.getElementById('main').scrollTop = 0;
+    render();
+    return;
+  }
+  if (act === 'mes-ant' || act === 'mes-prox') {
+    const atual = hojeISO().slice(0, 7);
+    const ym = somaMes(mesVer || atual, act === 'mes-ant' ? -1 : 1);
+    mesVer = ym >= atual ? null : ym;
+    render();
+    return;
+  }
   if (act === 'bv-fim') {
     S.boas_vindas_em = new Date().toISOString();
+    S.ultimo_fechamento = hojeISO().slice(0, 7); // conta nova: o primeiro fechamento é no mês que vem
     salvar();
     localStorage.removeItem(chavePasso());
     bv = { refazer: false, passo: 1, chave: null };
@@ -1217,7 +1378,7 @@ carregaForm(dataPadrao(), true);
 dados.aoMudar(tipo => {
   mostraSync();
   // Estava esperando a primeira sincronização pra decidir as boas-vindas
-  if (tipo === 'status') { if (esperandoBV && dados.sincronizou) render(); return; }
+  if (tipo === 'status') { if ((esperandoBV || (!fechNaTela && mesParaFechar()?.mostrar)) && dados.sincronizou) render(); return; }
   montaS();
   if (tipo === 'conta') { carregaForm(dataAuto ? dataPadrao() : form.data, dataAuto); render(); renovaPush(); return; }
   if (!mexeu) carregaForm(form.data, dataAuto);
