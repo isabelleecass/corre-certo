@@ -54,6 +54,12 @@ button{font-family:inherit;cursor:pointer}
 .big{font-family:'Space Grotesk',sans-serif;font-weight:700}
 .lbl{font-size:12px;color:var(--muted)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.semana{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;gap:10px;font-size:14px;padding:5px 0}
+.semana .trilho{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
+.semana .trilho>div{height:100%;background:var(--line2);border-radius:999px}
+.semana.melhor .trilho>div{background:var(--accent)}
+.semana.melhor b{color:var(--accent)}
+.semana b{text-align:right}
 .mes-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mes-nav b{font-size:17px;text-transform:capitalize}
 .mes-nav button{width:48px;height:44px;border-radius:14px;border:1px solid var(--line2);background:transparent;color:var(--text);font-size:24px;line-height:1}
@@ -401,6 +407,31 @@ function cardResumoMes(r) {
     ${fora.map(x => `<div class="info-row"><span>${esc(x.f.nome || 'Sem nome')}</span><span style="font-size:14px;color:var(--bad)">${x.pagoEm ? `paga em ${dm(x.pagoEm)} (vencia ${dm(x.vence)})` : 'não marcada como paga'}</span></div>`).join('')}
   </section>`;
 }
+// Média líquida por hora em cada dia da semana (últimas 12 semanas). Só com 3 semanas ou mais de lançamentos.
+const SEMANA = [['Seg', 'segunda', 1], ['Ter', 'terça', 2], ['Qua', 'quarta', 3], ['Qui', 'quinta', 4], ['Sex', 'sexta', 5], ['Sáb', 'sábado', 6], ['Dom', 'domingo', 0]];
+function cardDiasRendem() {
+  const desde = iso(new Date(Date.now() - 84 * 864e5));
+  const dias = S.dias.filter(d => d.data >= desde && n(d.horas) > 0 && n(d.ganho) > 0);
+  if (!dias.length) return '';
+  const datas = dias.map(d => d.data).sort();
+  const span = Math.round((Date.parse(datas[datas.length - 1] + 'T12:00') - Date.parse(datas[0] + 'T12:00')) / 864e5) + 1;
+  if (span < 21) return '';
+  const por = SEMANA.map(([curto, longo, dow]) => {
+    const ds = dias.filter(d => new Date(d.data + 'T12:00').getDay() === dow);
+    const h = ds.reduce((a, d) => a + n(d.horas), 0);
+    const liq = ds.reduce((a, d) => a + n(d.ganho) - n(d.gas) - n(d.comida) - n(d.outros), 0);
+    return { curto, longo, v: h ? liq / h : null };
+  });
+  const comDado = por.filter(x => x.v !== null);
+  const melhor = comDado.reduce((a, x) => (x.v > a.v ? x : a), comDado[0]);
+  const max = Math.max(...comDado.map(x => x.v), 1);
+  return `<section class="card" style="gap:4px">
+    <h2 style="margin-bottom:4px">Dias que rendem mais</h2>
+    <span class="lbl" style="font-size:13px;margin-bottom:6px">Média limpa por hora, nas últimas 12 semanas</span>
+    ${por.map(x => `<div class="semana${x === melhor ? ' melhor' : ''}"><span>${x.curto}</span><div class="trilho"><div style="width:${x.v === null ? 0 : Math.max(2, Math.round(Math.max(0, x.v) / max * 100))}%"></div></div><b>${x.v === null ? '—' : brl(x.v)}</b></div>`).join('')}
+    <span style="font-size:15px;margin-top:8px">${ro() ? 'Melhor dia' : 'Seu melhor dia'}: <b style="color:var(--accent)">${melhor.longo} (${brl(melhor.v)}/h)</b></span>
+  </section>`;
+}
 // Mês anterior, só pra ver
 function telaMesPassado(ym) {
   const r = resumoMes(ym);
@@ -436,6 +467,7 @@ function telaMes() {
     <span style="font-size:15px">Folgas</span><b style="font-size:15px">${c.folgasUsadas} de ${c.folgasPlanejadas} usadas</b>
   </section>
   ${c.folgasUsadas > c.folgasPlanejadas ? `<div class="aviso-laranja" role="status">${ro() ? 'Já tirou' : 'Você já tirou'} ${c.folgasUsadas} folgas, planejou ${c.folgasPlanejadas}. O valor por dia subiu.</div>` : ''}
+  ${cardDiasRendem()}
   <section class="card" style="gap:4px"><h2 style="margin-bottom:6px">Últimos dias</h2>${linhas}</section>`;
 }
 
