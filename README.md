@@ -38,4 +38,4 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 - **iPhone/Safari:** Compartilhar → Adicionar à Tela de Início.
 
 ## Atualizar
-Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v7` → `v8`…) pra o celular baixar a versão nova.
+Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v8` → `v9`…) pra o celular baixar a versão nova.

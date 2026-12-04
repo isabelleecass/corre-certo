@@ -73,6 +73,7 @@ nav.dois{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ultimo.alerta{background:#3A1612;color:#FF8A7A;border:1px solid #7A2A20}
 .info-row{display:flex;justify-content:space-between;align-items:center;font-size:15px;padding:10px 0;border-top:1px solid var(--line)}
 .info-row:first-of-type{border-top:0}
+.aviso-laranja{background:#33230F;border:1px solid #7A5218;color:#FFB45C;border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.4;font-weight:600}
 nav button[aria-current=page]{background:var(--accent);color:#111214}
 .atualizar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;justify-content:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;pointer-events:none}
 .atualizar button{pointer-events:auto;width:100%;max-width:456px;min-height:48px;border:0;border-radius:14px;background:var(--accent);color:#111214;font-size:15px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.5)}
@@ -166,12 +167,23 @@ function calc() {
   const media = horasMes ? liquido / horasMes : 0;
   const fixosTotal = S.fixos.reduce((a, f) => a + n(f.valor), 0);
   const meta = n(S.meta);
-  const diasTrab = Math.max(1, diasMes - Math.round(n(S.folgas)) - Math.round(n(S.ferias)));
+  const folgasPlanejadas = Math.max(0, Math.round(n(S.folgas))) + Math.max(0, Math.round(n(S.ferias)));
+  const diasTrab = Math.max(1, diasMes - folgasPlanejadas);
   const ritmo = meta / diasTrab;
-  const restantes = Math.max(1, diasTrab - diasFeitos);
+  // Calendário: dias com lançamento (ganho > 0) neste mês
+  const diaHoje = agora.getDate();
+  const trabalhou = new Set(doMes.filter(d => n(d.ganho) > 0).map(d => d.data));
+  // Folgas usadas: dias que já passaram (até ontem) sem lançamento com ganho
+  let folgasUsadas = 0;
+  for (let d = 1; d < diaHoje; d++) if (!trabalhou.has(`${ym}-${String(d).padStart(2, '0')}`)) folgasUsadas++;
+  const folgasRestantes = Math.max(0, folgasPlanejadas - folgasUsadas);
+  // Dias que sobram no mês, contando hoje (se hoje ainda não foi lançado)
+  const diasRestantesCalendario = diasMes - diaHoje + 1 - (trabalhou.has(iso(agora)) ? 1 : 0);
+  const restantes = Math.max(1, Math.min(diasTrab - diasFeitos, diasRestantesCalendario - folgasRestantes, diasRestantesCalendario));
   const falta = Math.max(meta - liquido, 0);
   return {
     diasMes, doMes, liquido, gastosCorre, diasFeitos, media, fixosTotal, meta, diasTrab, ritmo,
+    folgasPlanejadas, folgasUsadas, folgasRestantes, diasRestantesCalendario,
     restantes, falta, porDia: falta / restantes, livre: meta - fixosTotal,
     pct: meta ? Math.min(100, Math.round(liquido / meta * 100)) : 0
   };
@@ -186,7 +198,7 @@ function telaHoje() {
   const existe = S.dias.some(d => d.data === form.data);
   const hoje = hojeISO(), ontem = ontemISO();
   const qual = form.data === hoje ? 'do dia' : form.data === ontem ? 'de ontem' : 'do dia ' + form.data.slice(8, 10) + '/' + form.data.slice(5, 7);
-  const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}" ${dis()}></label>`;
+  const campo = (k, rot, step) => `<label>${rot}<input type="number" inputmode="decimal" min="0" step="${step}" placeholder="0" data-f="${k}" value="${esc(form[k])}" ${dis()}></label>`;
   return `
   <div class="card warm" style="flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:16px">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
@@ -212,7 +224,7 @@ function atualizaHoje() {
   const saldo = ganho - n(form.gas) - n(form.comida) - n(form.outros);
   document.getElementById('hoje-calc').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Sobrou no dia</span><span class="big" style="font-size:26px;color:${saldo < 0 ? 'var(--bad)' : 'var(--good)'}">${sinal(saldo)}</span></div>
-    <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Por hora rodada</span><span class="big" style="font-size:26px">${horas ? brl(ganho / horas) : '—'}</span></div>`;
+    <div style="display:flex;flex-direction:column;gap:4px"><span class="lbl">Por hora rodada</span><span class="big" style="font-size:26px">${horas ? sinal(saldo / horas) : '—'}</span></div>`;
 }
 
 function telaMes() {
@@ -239,6 +251,10 @@ function telaMes() {
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Média/hora</span><span class="big" style="font-size:20px">${c.media ? brl(c.media) : '—'}</span></div>
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Gasto no corre</span><span class="big" style="font-size:20px;color:var(--bad)">${brl(c.gastosCorre)}</span></div>
   </div>
+  <section class="card" style="flex-direction:row;justify-content:space-between;align-items:center;padding:14px 16px;border-radius:16px">
+    <span style="font-size:15px">Folgas</span><b style="font-size:15px">${c.folgasUsadas} de ${c.folgasPlanejadas} usadas</b>
+  </section>
+  ${c.folgasUsadas > c.folgasPlanejadas ? `<div class="aviso-laranja" role="status">${ro() ? 'Já tirou' : 'Você já tirou'} ${c.folgasUsadas} folgas, planejou ${c.folgasPlanejadas}. O valor por dia subiu.</div>` : ''}
   <section class="card" style="gap:4px"><h2 style="margin-bottom:6px">Últimos dias</h2>${linhas}</section>`;
 }
 
@@ -247,7 +263,7 @@ function telaFixos() {
     const itens = S.fixos.filter(f => f.grupo === g).map(f => `
       <div style="display:flex;gap:8px;align-items:center">
         <input type="text" aria-label="Nome do gasto" placeholder="Nome do gasto" data-fix="${f.id}" data-k="nome" value="${esc(f.nome)}" ${dis()} style="flex:1;min-width:0;height:44px;font-size:15px">
-        <input type="number" inputmode="decimal" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" ${dis()} style="width:96px;height:44px;font-size:15px;text-align:right">
+        <input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Valor por mês" placeholder="R$" data-fix="${f.id}" data-k="valor" value="${esc(f.valor)}" ${dis()} style="width:96px;height:44px;font-size:15px;text-align:right">
         ${ro() ? '' : `<button type="button" class="icon-btn" data-act="rm" data-id="${f.id}" aria-label="Remover ${esc(f.nome)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`}
       </div>`).join('');
     return `<section class="card" style="gap:10px">
@@ -285,7 +301,7 @@ function telaMeta() {
   <section class="card">
     <h2>${ro() ? 'A meta do parceiro' : 'Você decide o mês'}</h2>
     <label style="font-size:13px">Quanto quero tirar no mês (R$, já sem gasolina e comida)
-      <input type="number" inputmode="decimal" step="50" data-cfg="meta" value="${esc(S.meta)}" ${dis()} style="height:52px;font-size:22px;font-weight:700"></label>
+      <input type="number" inputmode="decimal" min="0" step="50" data-cfg="meta" value="${esc(S.meta)}" ${dis()} style="height:52px;font-size:22px;font-weight:700"></label>
     <div class="grid2">
       <label style="font-size:13px">Folgas no mês<input type="number" inputmode="numeric" min="0" step="1" data-cfg="folgas" value="${esc(S.folgas)}" ${dis()}></label>
       <label style="font-size:13px">Dias de férias<input type="number" inputmode="numeric" min="0" step="1" data-cfg="ferias" value="${esc(S.ferias)}" ${dis()}></label>
@@ -555,6 +571,8 @@ main.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'login-email') { login.email = t.value; return; }
   if (ro()) return;
+  // Sem números negativos: tira o sinal de menos
+  if (t.type === 'number' && t.value.includes('-')) t.value = t.value.replace(/-/g, '');
   if (t.dataset.f) { form[t.dataset.f] = t.value; mexeu = true; atualizaHoje(); }
   if (t.dataset.fix) {
     const f = S.fixos.find(x => String(x.id) === t.dataset.fix);
@@ -570,6 +588,12 @@ main.addEventListener('click', async e => {
   if (!b || b.disabled) return;
   const act = b.dataset.act;
   if (act === 'salvar-dia') {
+    if (CAMPOS.some(k => n(form[k]) < 0)) { alert('Não vale número negativo. Confere os campos.'); return; }
+    const estranho = [];
+    if (n(form.ganho) > 800) estranho.push(`${brl(n(form.ganho))} num dia, tá certo?`);
+    if (n(form.horas) > 16) estranho.push(`${n(form.horas).toLocaleString('pt-BR')} horas num dia, tá certo?`);
+    if (n(form.gas) > 200) estranho.push(`${brl(n(form.gas))} de gasolina num dia, tá certo?`);
+    if (estranho.length && !confirm(estranho.join('\n'))) return;
     const reg = { data: form.data };
     CAMPOS.forEach(k => reg[k] = form[k]);
     b.disabled = true; b.textContent = 'Salvando…';
