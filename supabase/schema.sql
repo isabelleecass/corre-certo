@@ -162,6 +162,10 @@ create table if not exists public.push_subs (
 );
 
 grant select, insert, update, delete on public.push_subs to authenticated;
+-- A Edge Function (chave de serviço) lê e limpa as inscrições e lê as contas.
+-- Em projeto criado sem "Grant API access to new tables automatically", isso não vem sozinho.
+grant select, insert, update, delete on public.dias, public.config, public.acesso, public.push_subs to service_role;
+grant usage, select on all sequences in schema public to service_role;
 revoke all on public.push_subs from anon;
 alter table public.push_subs enable row level security;
 
