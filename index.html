@@ -288,6 +288,7 @@ function telaHoje() {
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
     <span style="font-size:14px;line-height:1.35" id="hoje-aviso">${avisoFaturar(c)}</span>
   </div>
+  ${cardSemana()}
   <div class="atalhos" role="group" aria-label="Escolher o dia">
     <button type="button" data-act="dia" data-data="${ontem}" aria-pressed="${form.data === ontem}">Ontem</button>
     <button type="button" data-act="dia" data-data="${hoje}" aria-pressed="${form.data === hoje}">Hoje</button>
@@ -327,6 +328,33 @@ function sequencia() {
     dia.setDate(dia.getDate() - 1);
   }
   return seq;
+}
+// Semana de segunda a domingo: faturado x meta da semana (ritmo bruto × dias de trabalho previstos)
+function semana() {
+  const hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+  const dow = (hoje.getDay() + 6) % 7; // 0 = segunda
+  const seg = new Date(hoje); seg.setDate(hoje.getDate() - dow);
+  const dom = new Date(seg); dom.setDate(seg.getDate() + 6);
+  const ini = iso(seg), fim = iso(dom);
+  const faturado = S.dias.filter(d => d.data >= ini && d.data <= fim).reduce((a, d) => a + n(d.ganho), 0);
+  const c = calc();
+  const diasPrev = Math.max(1, Math.round(7 * c.diasTrab / c.diasMes));
+  const meta = c.ritmoBruto * diasPrev;
+  const lancouHoje = S.dias.some(d => d.data === iso(hoje) && n(d.ganho) > 0);
+  return { ini, fim, faturado, diasPrev, meta, falta: Math.max(0, meta - faturado), restam: 7 - dow - (lancouHoje ? 1 : 0) };
+}
+function cardSemana() {
+  const w = semana();
+  const pct = w.meta ? Math.min(100, Math.round(w.faturado / w.meta * 100)) : 0;
+  return `<section class="card" style="gap:8px">
+    <div class="row"><h2>Semana (seg a dom)</h2><span class="lbl">${dm(w.ini)} a ${dm(w.fim)}</span></div>
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big" style="font-size:26px">${brl(w.faturado)}</span><span style="color:var(--muted)">de ${brl(w.meta)} faturados</span></div>
+    <div class="bar"><div style="width:${pct}%"></div></div>
+    <span style="font-size:14px;line-height:1.4">${w.falta > 0
+      ? `Faltam <b style="color:var(--accent)">${brl(w.falta)}</b> até domingo${w.restam > 0 ? ` (${w.restam} ${w.restam > 1 ? 'dias' : 'dia'})` : ''}.`
+      : '<b style="color:var(--good)">Meta da semana batida! ✅</b>'}</span>
+    <span class="lbl" style="font-size:12px">Meta da semana: ${brl(w.meta / w.diasPrev)} por dia × ${w.diasPrev} dias de trabalho previstos.</span>
+  </section>`;
 }
 // O número principal do app: quanto faturar por dia (já contando gasolina e comida)
 function avisoFaturar(c) {
@@ -485,6 +513,7 @@ function telaMes() {
     <div class="bar"><div style="width:${Math.max(0, c.pct)}%"></div></div>
     <span style="font-size:14px;line-height:1.4">${c.falta > 0 ? `Faltam <b>${brl(c.falta)}</b> limpos em ${c.restantes} dias de trabalho. Precisa faturar <b style="color:var(--accent)">${brl(c.porDiaBruto)} por dia</b> (já com gasolina e comida).` : '<b style="color:var(--good)">Meta batida! 🏁</b>'}</span>
   </section>`}
+  ${cardSemana()}
   ${custosCorre(c)}
   <div class="grid3">
     <div class="card" style="padding:12px;gap:4px;border-radius:16px"><span class="lbl" style="font-size:11px">Dias rodados</span><span class="big" style="font-size:20px">${c.diasFeitos}</span></div>
