@@ -1,6 +1,9 @@
 -- Agenda os avisos diários:
 --   lembrete-diario: 13:00 UTC = 10:00 em Brasília, "Bora lançar o corre de ontem?"
 --   contas-diario:   12:00 UTC =  9:00 em Brasília, contas que vencem daqui 2 dias e hoje
+--   leitor-diario:   23:00 UTC = 20:00 em Brasília, pra quem acompanha: dono 2+ dias sem lançar ou conta atrasada
+-- Atenção: o endereço é /functions/v1/<nome da função>. Se no deploy o Supabase deu outro nome
+-- (ex.: clever-api), troque "lembrete" por ele nas URLs abaixo.
 -- Rode no SQL Editor DEPOIS de publicar a Edge Function "lembrete" e cadastrar os secrets.
 -- Troque as duas coisas marcadas com <<< antes de rodar.
 
@@ -45,6 +48,22 @@ select cron.schedule(
   $$
 );
 
+select cron.schedule(
+  'leitor-diario',
+  '0 23 * * *',
+  $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/lembrete',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'lembrete_secret')
+    ),
+    body := '{"tipo":"leitor"}'::jsonb,
+    timeout_milliseconds := 30000
+  );
+  $$
+);
+
 -- ===== Úteis =====
 -- Ver o agendamento:
 --   select jobid, jobname, schedule from cron.job;
@@ -56,3 +75,4 @@ select cron.schedule(
 -- Desligar:
 --   select cron.unschedule('lembrete-diario');
 --   select cron.unschedule('contas-diario');
+--   select cron.unschedule('leitor-diario');

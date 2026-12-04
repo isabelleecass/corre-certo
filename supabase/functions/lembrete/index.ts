@@ -5,6 +5,9 @@
 //                         "Daqui 2 dias vence <conta>: R$ X" (2 dias antes) e
 //                         "Hoje vence <conta>: R$ X. Já pagou?" (no dia).
 //                         Dia 31 em mês curto vence no último dia do mês.
+//   {"tipo":"leitor"}   → 23:00 UTC (20h): pra quem acompanha alguém (tabela acesso), se o dono
+//                         está 2 dias ou mais sem lançar ("O Vinicius tá há 3 dias sem lançar")
+//                         ou tem conta atrasada no mês ("Conta atrasada: Aluguel").
 //   Pra testar, dá pra mandar também "hoje": "2026-12-08".
 //
 // Secrets (Edge Functions → Secrets):
@@ -74,7 +77,7 @@ Deno.serve(async (req) => {
 
   let corpo: { tipo?: string; hoje?: string } = {};
   try { corpo = await req.json(); } catch { /* corpo vazio: lembrete de lançar */ }
-  const tipo = corpo.tipo === 'contas' ? 'contas' : 'lancar';
+  const tipo = corpo.tipo === 'contas' || corpo.tipo === 'leitor' ? corpo.tipo : 'lancar';
 
   const { data: subs, error } = await sb.from('push_subs').select('id, user_id, subscription');
   if (error) return json(500, { erro: error.message });
@@ -83,6 +86,51 @@ Deno.serve(async (req) => {
   const envios: [Sub, string][] = [];
   if (tipo === 'lancar') {
     for (const s of (subs ?? []) as Sub[]) envios.push([s, MENSAGEM]);
+  } else if (tipo === 'leitor') {
+    const hoje = /^\d{4}-\d{2}-\d{2}$/.test(corpo.hoje ?? '') ? corpo.hoje! : hojeBR();
+    const leitores = new Set(((subs ?? []) as Sub[]).map(s => s.user_id));
+    const { data: acessos, error: e1 } = leitores.size
+      ? await sb.from('acesso').select('dono_id, leitor_id').in('leitor_id', [...leitores])
+      : { data: [], error: null };
+    if (e1) return json(500, { erro: e1.message });
+    const donos = [...new Set((acessos ?? []).map(a => a.dono_id as string))];
+    if (donos.length) {
+      const [{ data: cfgs, error: e2 }, { data: dias, error: e3 }] = await Promise.all([
+        sb.from('config').select('user_id, nome, fixos, pagos').in('user_id', donos),
+        sb.from('dias').select('user_id, data, ganho, horas, entregas, gas, comida, outros').in('user_id', donos).gte('data', somaDias(hoje, -120))
+      ]);
+      if (e2 || e3) return json(500, { erro: (e2 ?? e3)!.message });
+      const CAMPOS = ['ganho', 'horas', 'entregas', 'gas', 'comida', 'outros'];
+      const ym = hoje.slice(0, 7), ultimo = ultimoDia(ym);
+      for (const dono of donos) {
+        const cfg = (cfgs ?? []).find(c => c.user_id === dono);
+        const nome = String(cfg?.nome ?? '').trim() || 'parceiro';
+        const msgs: string[] = [];
+        // Dias sem lançar (igual ao app: conta o dia com qualquer campo preenchido)
+        const lancados = (dias ?? []).filter(d => d.user_id === dono && CAMPOS.some(k => (d as Record<string, unknown>)[k] != null)).map(d => String(d.data).slice(0, 10)).sort();
+        const ult = lancados[lancados.length - 1];
+        const semLancar = ult ? Math.round((Date.parse(hoje + 'T12:00:00Z') - Date.parse(ult + 'T12:00:00Z')) / 864e5) : null;
+        if (semLancar !== null && semLancar >= 2)
+          msgs.push(JSON.stringify({ title: `O ${nome} tá há ${semLancar} dias sem lançar`, body: 'Toca pra ver o corre dele.', url: './?tab=mes', tag: `sem-lancar-${dono}` }));
+        // Nunca lançou (ou nada nos últimos 120 dias): não avisa, pra não ficar mandando pra conta parada
+        // Contas do mês que já venceram e não foram marcadas como pagas
+        const pagos = ((cfg?.pagos ?? {}) as Record<string, Record<string, string>>)[ym] ?? {};
+        const atrasadas = ((cfg?.fixos ?? []) as Conta[]).filter(c => {
+          const dia = Number(c.dia);
+          if (!Number.isInteger(dia) || dia < 1 || dia > 31) return false;
+          return Math.min(dia, ultimo) < Number(hoje.slice(8, 10)) && !pagos[String(c.id)];
+        });
+        if (atrasadas.length === 1) {
+          const c = atrasadas[0];
+          msgs.push(JSON.stringify({ title: `Conta atrasada: ${c.nome || 'conta'}`, body: `${brl(Number(c.valor) || 0)}, venceu dia ${Math.min(Number(c.dia), ultimo)} e ainda não foi marcada como paga.`, url: './?tab=contas', tag: `atrasadas-${dono}` }));
+        } else if (atrasadas.length > 1) {
+          msgs.push(JSON.stringify({ title: `${atrasadas.length} contas atrasadas: ${atrasadas.map(c => c.nome || 'conta').join(', ')}`, body: `Do ${nome}. Toca pra ver as contas.`, url: './?tab=contas', tag: `atrasadas-${dono}` }));
+        }
+        // Só pros celulares de quem acompanha esse dono
+        const deles = new Set((acessos ?? []).filter(a => a.dono_id === dono).map(a => a.leitor_id as string));
+        for (const s of (subs ?? []) as Sub[]) if (deles.has(s.user_id)) for (const m of msgs) envios.push([s, m]);
+      }
+    }
   } else {
     const hoje = /^\d{4}-\d{2}-\d{2}$/.test(corpo.hoje ?? '') ? corpo.hoje! : hojeBR();
     const daqui2 = somaDias(hoje, 2);

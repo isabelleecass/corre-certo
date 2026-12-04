@@ -35,7 +35,7 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 6. Cada pessoa abre o app e toca em **Criar conta** (e-mail e senha).
 7. **SQL Editor** → rode `supabase/dar-acesso.sql` com os dois e-mails.
 
-## Ligar os avisos (Web Push: contas às 9h, lembrete de lançar às 10h)
+## Ligar os avisos (Web Push: contas às 9h, lembrete de lançar às 10h, quem acompanha às 20h)
 1. Abra `https://<usuario>.github.io/corre-certo/ferramentas/chaves.html` e toque em **Gerar chaves**.
    Guarde as três (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, LEMBRETE_SECRET).
 2. `config.js`: cole a **pública** em `VAPID_PUBLIC_KEY`, suba a `VERSAO` no `sw.js` e publique.
@@ -45,7 +45,8 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 4. **Edge Functions → Secrets**: crie `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
    `VAPID_SUBJECT` (`mailto:seu-email`) e `LEMBRETE_SECRET`.
 5. **SQL Editor**: rode `supabase/cron-lembrete.sql` (troque o Project URL e o LEMBRETE_SECRET).
-   Ele agenda dois avisos: `contas-diario` (12:00 UTC = 9h) e `lembrete-diario` (13:00 UTC = 10h).
+   Ele agenda três avisos: `contas-diario` (12:00 UTC = 9h), `lembrete-diario` (13:00 UTC = 10h) e
+   `leitor-diario` (23:00 UTC = 20h: quem acompanha recebe se o dono está 2+ dias sem lançar ou tem conta atrasada).
 6. No app: **⚙️ Ajustes → Ativar lembrete**. No iPhone, só com o app instalado na tela de início.
 
 ## Instalar no celular
@@ -53,4 +54,4 @@ O app fica em `https://<usuario>.github.io/corre-certo/`.
 - **iPhone/Safari:** Compartilhar → Adicionar à Tela de Início.
 
 ## Atualizar
-Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v17` → `v18`…) pra o celular baixar a versão nova.
+Ao mudar qualquer arquivo, mude a `VERSAO` em `sw.js` (`v18` → `v19`…) pra o celular baixar a versão nova.
